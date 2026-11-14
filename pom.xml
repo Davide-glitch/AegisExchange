@@ -24,12 +24,10 @@
         <module>matching-engine-service</module>
         <module>market-data-service</module>
         <module>surveillance-risk-service</module>
-        <!-- Uncomment each service module as we add its folder in the next steps:
         <module>enforcement-governance-service</module>
         <module>aegis-mcp-server</module>
         <module>autonomous-secops-agent</module>
         <module>aegis-client-suite</module>
-        -->
     </modules>
 
     <properties>
