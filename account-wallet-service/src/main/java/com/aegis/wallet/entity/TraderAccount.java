@@ -19,4 +19,14 @@ public class TraderAccount {
     private String userId;
     private BigDecimal availableCash;
     private BigDecimal reservedCash;
+
+    public BigDecimal totalBalance() {
+        BigDecimal avail = (availableCash != null) ? availableCash : BigDecimal.ZERO;
+        BigDecimal res = (reservedCash != null) ? reservedCash : BigDecimal.ZERO;
+        return avail.add(res);
+    }
+
+    public boolean hasAvailableCash(BigDecimal amount) {
+        return availableCash != null && amount != null && availableCash.compareTo(amount) >= 0;
+    }
 }

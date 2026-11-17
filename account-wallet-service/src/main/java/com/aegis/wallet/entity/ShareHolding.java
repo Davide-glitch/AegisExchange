@@ -18,4 +18,12 @@ public class ShareHolding {
     private String ticker;
     private int availableShares;
     private int reservedShares;
+
+    public int totalShares() {
+        return availableShares + reservedShares;
+    }
+
+    public boolean hasAvailableShares(int qty) {
+        return availableShares >= qty;
+    }
 }

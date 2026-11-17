@@ -68,22 +68,24 @@ public class WalletLedgerService {
 
         if ("BUY".equalsIgnoreCase(order.side())) {
             BigDecimal requiredCash = order.price().multiply(BigDecimal.valueOf(order.quantity()));
-            if (account.getAvailableCash().compareTo(requiredCash) < 0) {
+            if (!account.hasAvailableCash(requiredCash)) {
                 publishRejected(order, "Insufficient available cash. Needed: " + requiredCash);
                 return;
             }
             account.setAvailableCash(account.getAvailableCash().subtract(requiredCash));
             account.setReservedCash(account.getReservedCash().add(requiredCash));
             accountRepo.save(account);
+            log.info("Reserved {} cash for user {} on order {}", requiredCash, order.userId(), order.orderId());
         } else {
             ShareHolding holding = holdingRepo.findByUserIdAndTicker(order.userId(), order.ticker()).orElse(null);
-            if (holding == null || holding.getAvailableShares() < order.quantity()) {
+            if (holding == null || !holding.hasAvailableShares(order.quantity())) {
                 publishRejected(order, "Insufficient available shares for " + order.ticker());
                 return;
             }
             holding.setAvailableShares(holding.getAvailableShares() - order.quantity());
             holding.setReservedShares(holding.getReservedShares() + order.quantity());
             holdingRepo.save(holding);
+            log.info("Reserved {} shares of {} for user {} on order {}", order.quantity(), order.ticker(), order.userId(), order.orderId());
         }
 
         orderRepo.save(new WalletOrderRecord(
