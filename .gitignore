@@ -28,6 +28,7 @@ replay_pid*
 .mvn/
 mvnw
 mvnw.cmd
+.flattened-pom.xml
 
 # IntelliJ IDEA
 .idea/
@@ -48,6 +49,7 @@ out/
 .DS_Store
 Thumbs.db
 
-# Docker data volumes
+# Docker data volumes & temporary files
 data/
 *.h2.db
+*.tmp

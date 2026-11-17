@@ -1,0 +1,8 @@
+# Auto detect text files and perform LF normalization on checkin
+* text=auto eol=lf
+
+# Explicit binary files
+*.jar binary
+*.war binary
+*.zip binary
+*.db binary
