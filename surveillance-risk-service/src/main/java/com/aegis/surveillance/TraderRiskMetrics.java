@@ -27,4 +27,16 @@ public class TraderRiskMetrics {
     private int currentSecondCount;
     private int peakVelocityPerSecond;
     private Instant updatedAt;
+
+    public boolean isHighRiskSpoofer(double thresholdRatio, int minCancels) {
+        return cancelToFillRatio >= thresholdRatio && totalCancelled >= minCancels;
+    }
+
+    public boolean isFlooding(int thresholdVelocity) {
+        return peakVelocityPerSecond >= thresholdVelocity;
+    }
+
+    public int netTrades() {
+        return totalSubmitted - totalCancelled - totalRejected;
+    }
 }

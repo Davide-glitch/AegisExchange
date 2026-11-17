@@ -86,6 +86,10 @@ public class SurveillanceDetectorService {
             ring.setCrossTradesCount(ring.getCrossTradesCount() + 1);
             ring.setDetectedAt(Instant.now());
             washRepo.save(ring);
+            if (ring.getCrossTradesCount() >= 3) {
+                log.warn("Detected wash trade threshold reached between {} and {} on {} (count: {})",
+                        first, second, exec.ticker(), ring.getCrossTradesCount());
+            }
         }
     }
 
@@ -104,5 +108,9 @@ public class SurveillanceDetectorService {
     private void recalculateRatio(TraderRiskMetrics m) {
         m.setCancelToFillRatio((double) m.getTotalCancelled() / Math.max(1, m.getTotalFilled()));
         m.setUpdatedAt(Instant.now());
+        if (m.isHighRiskSpoofer(2.0, 3)) {
+            log.warn("High spoofing ratio detected for user {}: ratio={.2f}, cancels={}",
+                    m.getUserId(), m.getCancelToFillRatio(), m.getTotalCancelled());
+        }
     }
 }
