@@ -6,6 +6,42 @@ AegisExchange is an enterprise-grade distributed stock exchange and autonomous f
 
 ## 🏛️ System Topology & Node Allocation
 
+```
+                      +---------------------------------------+
+                      |       Node-0: Nginx Gateway           |
+                      |              (:8080)                  |
+                      +-------------------+-------------------+
+                                          |
+                +-------------------------+-------------------------+
+                |                         |                         |
+      /api/orders (Round-Robin)     /api/accounts            /api/market/quotes
+                |                         |                         |
+        +-------v-------+         +-------v-------+         +-------v-------+
+        | Node-1A / 1B  |         |    Node-2     |         |    Node-4     |
+        | Ingestion     |         | Wallet SSOT   |         | Market Data   |
+        | (:8081/:8082) |         | (:8083)       |         | (:8087)       |
+        +-------+-------+         +-------+-------+         +-------+-------+
+                |                         |                         ^
+                | [order-requests]        | [order-accepted]        |
+                v                         v                         |
+        +-----------------------------------------------------------+-------+
+        |                    Redpanda Event Bus (:9092)                     |
+        +-------+-------------------------+-------------------------+-------+
+                |                         |                         ^
+                |                         v                         |
+                |                 +---------------+                 |
+                |                 | Nodes 3A/3B/3C|                 |
+                |                 | Matching Clust|-----------------+
+                |                 | (:8084-:8086) | [execution-events]
+                |                 +---------------+
+                v
+        +---------------+
+        |    Node-5     |
+        | Surveillance  | --> Statistical Abuse Detection (Spoofing, Wash Trading, Velocity)
+        | (:8088)       |
+        +---------------+
+```
+
 | Node | Service | Port | Persistence / Storage | Responsibility |
 |---|---|---|---|---|
 | **Node-0** | Nginx Reverse Proxy Gateway | `:8080` | Stateless (Docker) | Route reverse-proxying, upstream load-balancing & failover |
@@ -28,6 +64,23 @@ AegisExchange is an enterprise-grade distributed stock exchange and autonomous f
 3. **`order-rejected`** (Partitions: 3) — Key: `userId`. Orders failing ledger pre-validation or edge security checks.
 4. **`execution-events`** (Partitions: 3) — Key: `ticker`. Matches (`TradeExecuted`) and cancellations (`OrderCancelled`). Deterministic tradeId format: `partition-offset-seq`.
 5. **`enforcement-events`** (Partitions: 1) — Key: `targetId`. Sanctions approved by governance (`FREEZE_ACCOUNT`, `THROTTLE_TRADER`, `HALT_TICKER`).
+
+---
+
+## 🌐 HTTP REST API Catalogue
+
+| Path | Method | Upstream Service | Description |
+|---|---|---|---|
+| `/api/orders` | `POST` | `order-ingestion-service` | Submit new limit order (`NEW`) |
+| `/api/orders/{orderId}` | `DELETE` | `order-ingestion-service` | Request order cancellation (`CANCEL`) |
+| `/api/accounts` | `POST` | `account-wallet-service` | Create or top up cash balance |
+| `/api/accounts/me` | `GET` | `account-wallet-service` | Query account balances and share portfolio |
+| `/api/market/quotes` | `GET` | `market-data-service` | Query live quotes, spreads, and volume |
+| `/api/surveillance/alerts` | `GET` | `surveillance-risk-service` | Query aggregated surveillance threat overview |
+| `/api/surveillance/spoofing` | `GET` | `surveillance-risk-service` | Query spoofing suspects (cancel-to-fill ratio) |
+| `/api/surveillance/wash-rings` | `GET` | `surveillance-risk-service` | Query detected wash trade cycles ($A \leftrightarrow B$) |
+| `/api/surveillance/velocity` | `GET` | `surveillance-risk-service` | Query velocity spikes (order flooding) |
+| `/proposals` | `GET`/`POST` | `enforcement-governance-service` | SecOps AI governance proposals |
 
 ---
 
