@@ -14,6 +14,10 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Thread-safe Edge Enforcement Cache maintaining real-time SecOps sanctions
+ * (frozen accounts, throttled traders, halted tickers) in memory for sub-millisecond rejection.
+ */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -34,6 +38,7 @@ public class EnforcementCacheService {
             case "FREEZE_ACCOUNT" -> frozenAccounts.add(payload.targetId());
             case "THROTTLE_TRADER" -> throttledAccounts.add(payload.targetId());
             case "HALT_TICKER" -> haltedTickers.add(payload.targetId());
+            default -> log.warn("Unrecognized enforcement actionType: {}", payload.actionType());
         }
     }
 
@@ -41,15 +46,35 @@ public class EnforcementCacheService {
         return frozenAccounts.contains(userId);
     }
 
+    public boolean isAccountThrottled(String userId) {
+        return throttledAccounts.contains(userId);
+    }
+
     public boolean isTickerHalted(String ticker) {
         return haltedTickers.contains(ticker);
+    }
+
+    public int getFrozenCount() {
+        return frozenAccounts.size();
+    }
+
+    public int getThrottledCount() {
+        return throttledAccounts.size();
+    }
+
+    public int getHaltedCount() {
+        return haltedTickers.size();
     }
 
     public boolean checkRateLimitAllowed(String userId) {
         int maxOrdersPerSecond = throttledAccounts.contains(userId) ? 2 : 50;
         long currentSecond = System.currentTimeMillis() / 1000;
         WindowCounter counter = rateCounters.computeIfAbsent(userId, k -> new WindowCounter(currentSecond));
-        return counter.incrementAndCheck(currentSecond, maxOrdersPerSecond);
+        boolean allowed = counter.incrementAndCheck(currentSecond, maxOrdersPerSecond);
+        if (!allowed) {
+            log.warn("Rate limit breached for user: {} (limit: {} orders/sec)", userId, maxOrdersPerSecond);
+        }
+        return allowed;
     }
 
     private static class WindowCounter {
