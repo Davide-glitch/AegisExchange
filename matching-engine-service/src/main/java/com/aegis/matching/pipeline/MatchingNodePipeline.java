@@ -94,6 +94,7 @@ public class MatchingNodePipeline {
             queue.put(new QueuedOrderTask(order, record.partition(), record.offset(), isRebuildMode));
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            log.warn("[{}] Interrupted while applying back-pressure on queue for ticker {}", nodeId, order.ticker());
         }
     }
 
@@ -143,5 +144,14 @@ public class MatchingNodePipeline {
             haltedTickers.add(payload.targetId().toUpperCase());
             log.warn("[{}] HALT_TICKER activated for {}", nodeId, payload.targetId());
         }
+    }
+
+    public int getQueueDepth(String ticker) {
+        BlockingQueue<QueuedOrderTask> q = tickerQueues.get(ticker);
+        return q != null ? q.size() : 0;
+    }
+
+    public Set<String> getActiveTickers() {
+        return tickerQueues.keySet();
     }
 }

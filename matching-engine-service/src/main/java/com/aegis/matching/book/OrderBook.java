@@ -178,4 +178,49 @@ public class OrderBook {
             lock.unlock();
         }
     }
+
+    public int getBidCount() {
+        lock.lock();
+        try {
+            return bids.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int getAskCount() {
+        lock.lock();
+        try {
+            return asks.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public int getTotalActiveOrders() {
+        lock.lock();
+        try {
+            return activeOrdersById.size();
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<BigDecimal> getBestBidPrice() {
+        lock.lock();
+        try {
+            return bids.isEmpty() ? Optional.empty() : Optional.of(bids.peek().getPrice());
+        } finally {
+            lock.unlock();
+        }
+    }
+
+    public Optional<BigDecimal> getBestAskPrice() {
+        lock.lock();
+        try {
+            return asks.isEmpty() ? Optional.empty() : Optional.of(asks.peek().getPrice());
+        } finally {
+            lock.unlock();
+        }
+    }
 }
