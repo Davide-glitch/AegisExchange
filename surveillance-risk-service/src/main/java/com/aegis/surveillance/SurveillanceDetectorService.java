@@ -5,6 +5,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.kafka.annotation.KafkaListener;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.handler.annotation.Header;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -19,12 +21,24 @@ public class SurveillanceDetectorService {
     private final WashTradeRingRepository washRepo;
     private final ObjectMapper objectMapper;
 
-    @KafkaListener(topics = {Topics.ORDER_REQUESTS, Topics.ORDER_ACCEPTED})
+    /**
+     * One listener (one consumer thread) for every topic on purpose. With a listener per topic,
+     * several threads read-modify-write the same trader row concurrently and overwrite each
+     * other's counters (lost cancels and fills skew the spoofing and wash-trade detection).
+     */
+    @KafkaListener(topics = {Topics.ORDER_REQUESTS, Topics.ORDER_REJECTED, Topics.EXECUTION_EVENTS, Topics.ENFORCEMENT_EVENTS})
     @Transactional
-    public void onOrderStream(MessageEnvelope<?> rawEnvelope) {
-        if (!Topics.ORDER_REQUESTS.equals(rawEnvelope.getHeader().getTopicChannel())) {
-            return;
+    public void onEvent(MessageEnvelope<?> rawEnvelope, @Header(KafkaHeaders.RECEIVED_TOPIC) String topic) {
+        switch (topic) {
+            case Topics.ORDER_REQUESTS -> onOrderRequested(rawEnvelope);
+            case Topics.ORDER_REJECTED -> onOrderRejected(rawEnvelope);
+            case Topics.EXECUTION_EVENTS -> onExecutionEvent(rawEnvelope);
+            case Topics.ENFORCEMENT_EVENTS -> onEnforcementEvent(rawEnvelope);
+            default -> log.warn("Ignoring event from unexpected topic {}", topic);
         }
+    }
+
+    private void onOrderRequested(MessageEnvelope<?> rawEnvelope) {
         OrderPayload order = objectMapper.convertValue(rawEnvelope.getBody(), OrderPayload.class);
         TraderRiskMetrics m = getOrCreate(order.userId(), order.ticker());
 
@@ -50,9 +64,7 @@ public class SurveillanceDetectorService {
         riskRepo.save(m);
     }
 
-    @KafkaListener(topics = Topics.ORDER_REJECTED)
-    @Transactional
-    public void onOrderRejected(MessageEnvelope<?> rawEnvelope) {
+    private void onOrderRejected(MessageEnvelope<?> rawEnvelope) {
         OrderPayload order = objectMapper.convertValue(rawEnvelope.getBody(), OrderPayload.class);
         TraderRiskMetrics m = getOrCreate(order.userId(), order.ticker());
         m.setTotalRejected(m.getTotalRejected() + 1);
@@ -60,9 +72,7 @@ public class SurveillanceDetectorService {
         riskRepo.save(m);
     }
 
-    @KafkaListener(topics = Topics.EXECUTION_EVENTS)
-    @Transactional
-    public void onExecutionEvent(MessageEnvelope<?> rawEnvelope) {
+    private void onExecutionEvent(MessageEnvelope<?> rawEnvelope) {
         ExecutionPayload exec = objectMapper.convertValue(rawEnvelope.getBody(), ExecutionPayload.class);
 
         if ("OrderCancelled".equals(exec.executionType())) {
@@ -97,8 +107,7 @@ public class SurveillanceDetectorService {
         }
     }
 
-    @KafkaListener(topics = Topics.ENFORCEMENT_EVENTS)
-    public void onEnforcementEvent(MessageEnvelope<?> rawEnvelope) {
+    private void onEnforcementEvent(MessageEnvelope<?> rawEnvelope) {
         EnforcementPayload enf = objectMapper.convertValue(rawEnvelope.getBody(), EnforcementPayload.class);
         log.info("Surveillance recorded enforcement event: {} on {}", enf.actionType(), enf.targetId());
     }
