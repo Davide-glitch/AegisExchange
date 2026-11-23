@@ -111,7 +111,7 @@ public class WalletLedgerService {
                 order.orderId(),
                 order
         );
-        publishAfterCommit(Topics.ORDER_ACCEPTED, order.ticker(), acceptedEnv);
+        publishAfterCommit(Topics.ORDER_ACCEPTED, TickerPartitioner.partitionForTicker(order.ticker()), order.ticker(), acceptedEnv);
     }
 
     private void handleCancelValidation(OrderPayload cancelReq) {
@@ -139,7 +139,8 @@ public class WalletLedgerService {
                         null
                 )
         );
-        publishAfterCommit(Topics.ORDER_ACCEPTED, existing.getTicker(), acceptedCancel);
+        publishAfterCommit(Topics.ORDER_ACCEPTED, TickerPartitioner.partitionForTicker(existing.getTicker()),
+                existing.getTicker(), acceptedCancel);
     }
 
     @KafkaListener(topics = Topics.EXECUTION_EVENTS, groupId = "wallet-ssot-group")
@@ -242,7 +243,7 @@ public class WalletLedgerService {
                 order.orderId(),
                 rejected
         );
-        publishAfterCommit(Topics.ORDER_REJECTED, order.userId(), env);
+        publishAfterCommit(Topics.ORDER_REJECTED, null, order.userId(), env);
     }
 
     /**
@@ -250,16 +251,18 @@ public class WalletLedgerService {
      * lets the matching engine (and then settlement) see an order whose reservation and
      * wallet_orders row are not visible yet, and publishes events for transactions that roll back.
      * Trade-off: a crash between commit and send loses the message (a transactional outbox would close that gap).
+     *
+     * @param partition explicit partition, or null to partition by key
      */
-    private void publishAfterCommit(String topic, String key, Object value) {
+    private void publishAfterCommit(String topic, Integer partition, String key, Object value) {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            kafkaTemplate.send(topic, key, value);
+            kafkaTemplate.send(topic, partition, key, value);
             return;
         }
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
             public void afterCommit() {
-                kafkaTemplate.send(topic, key, value).whenComplete((result, ex) -> {
+                kafkaTemplate.send(topic, partition, key, value).whenComplete((result, ex) -> {
                     if (ex != null) {
                         log.error("Failed to publish to {} with key {} after commit", topic, key, ex);
                     }
