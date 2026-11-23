@@ -19,3 +19,10 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "com.aegis.events"
+        # Cooperative rebalancing: when a matching node joins or dies, only the partitions that
+        # actually move are revoked and rebuilt; the other nodes keep matching without a pause.
+        partition.assignment.strategy: org.apache.kafka.clients.consumer.CooperativeStickyAssignor
+        # Detect a crashed matching node in ~10s instead of Kafka's default 45s, so its
+        # partitions fail over quickly (heartbeats every 3s keep healthy nodes in the group)
+        session.timeout.ms: 10000
+        heartbeat.interval.ms: 3000
