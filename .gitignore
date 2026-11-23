@@ -53,3 +53,6 @@ Thumbs.db
 data/
 *.h2.db
 *.tmp
+
+# Node logs written by start.bat
+logs/

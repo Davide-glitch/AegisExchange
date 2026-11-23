@@ -1,8 +1,17 @@
 # Auto detect text files and perform LF normalization on checkin
 * text=auto eol=lf
 
+# Windows batch files need CRLF: with LF endings cmd.exe can mis-parse goto/call labels
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Explicit binary files
 *.jar binary
 *.war binary
 *.zip binary
 *.db binary
+*.pdf binary
+*.pptx binary
+*.docx binary
+*.png binary
+*.jpg binary
