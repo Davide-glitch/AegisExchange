@@ -26,7 +26,9 @@ services:
       - --overprovisioned
       - --node-id 0
       - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
-      - --advertise-kafka-addr internal://redpanda:9092,external://localhost:19092
+      # Address other machines use to reach Kafka. For a multi-laptop demo set
+      # KAFKA_ADVERTISED_HOST to this laptop's LAN IP before starting (see docs/DEPLOYMENT.md).
+      - --advertise-kafka-addr internal://redpanda:9092,external://${KAFKA_ADVERTISED_HOST:-localhost}:19092
     ports:
       - "9092:9092"
       - "19092:19092"
