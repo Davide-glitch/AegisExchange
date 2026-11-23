@@ -53,6 +53,11 @@ public class McpClient {
         return result;
     }
 
+    /** tools/list: the tool descriptors (name, description, inputSchema) the server offers. */
+    public JsonNode listTools() {
+        return request("tools/list", Map.of()).path("tools");
+    }
+
     /**
      * Calls a tool and returns its JSON output (the tool's text content parsed as JSON).
      *
