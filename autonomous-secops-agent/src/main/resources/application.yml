@@ -1,0 +1,26 @@
+server:
+  port: ${SERVER_PORT:8091}
+
+spring:
+  application:
+    name: autonomous-secops-agent
+
+mcp:
+  server-url: ${MCP_SERVER_URL:http://localhost:8090}
+
+llm:
+  enabled: ${LLM_ENABLED:true}
+  # Ollama generate API. Works with local models (qwen2.5:7b, llama3.1:8b) and with Ollama cloud
+  # models (tags ending in "-cloud") once you are signed in to Ollama. If Ollama is down or the
+  # model is missing, the agent falls back to a rule-based justification.
+  api-url: ${LLM_API_URL:http://localhost:11434/api/generate}
+  model: ${LLM_MODEL:qwen2.5:7b}
+  timeout-seconds: ${LLM_TIMEOUT_SECONDS:90}
+
+agent:
+  interval-ms: ${AGENT_INTERVAL_MS:60000}
+  initial-delay-ms: ${AGENT_INITIAL_DELAY_MS:20000}
+  thresholds:
+    spoofing-min-ratio: 2.0
+    wash-min-trades: 3
+    flood-min-velocity: 10
