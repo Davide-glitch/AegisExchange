@@ -1,0 +1,308 @@
+# Full containerised deployment: all 13 nodes + PostgreSQL + a 3-broker Redpanda cluster.
+#
+#   1. Build the jars:   setup.bat   (or: mvn clean package -DskipTests)
+#   2. Start:            docker compose -f docker-compose.full.yml up -d --build
+#   3. Dashboard:        http://localhost:8092
+#   4. Stop:             docker compose -f docker-compose.full.yml down
+#
+# Do not run it at the same time as docker-compose.yml / start.bat: both publish ports 5432,
+# 8080-8092 and 19092. Topics use replication factor 3, so one broker can be stopped
+# (docker stop aegis-redpanda-2) without losing data or availability.
+name: aegis-full
+
+x-kafka-env: &kafka-env
+  KAFKA_SERVERS: redpanda-1:9092,redpanda-2:9092,redpanda-3:9092
+
+x-java-node: &java-node
+  build: &java-build
+    context: .
+    dockerfile: Dockerfile.service
+  depends_on:
+    redpanda-init:
+      condition: service_completed_successfully
+
+services:
+  # =========================================================================
+  # INFRASTRUCTURE: PostgreSQL SSOT (:5432) and 3-broker Redpanda cluster
+  # =========================================================================
+  postgres-ssot:
+    image: postgres:16-alpine
+    container_name: aegis-full-postgres-ssot
+    environment:
+      POSTGRES_DB: aegis_ledger
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: aegis_secret
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis_ledger"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redpanda-1:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.4
+    container_name: aegis-redpanda-1
+    command:
+      - redpanda
+      - start
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --node-id 1
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr internal://redpanda-1:9092,external://localhost:19092
+      - --rpc-addr 0.0.0.0:33145
+      - --advertise-rpc-addr redpanda-1:33145
+    ports:
+      - "19092:19092"
+
+  redpanda-2:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.4
+    container_name: aegis-redpanda-2
+    depends_on:
+      - redpanda-1
+    command:
+      - redpanda
+      - start
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --node-id 2
+      - --seeds redpanda-1:33145
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:29092
+      - --advertise-kafka-addr internal://redpanda-2:9092,external://localhost:29092
+      - --rpc-addr 0.0.0.0:33145
+      - --advertise-rpc-addr redpanda-2:33145
+    ports:
+      - "29092:29092"
+
+  redpanda-3:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.4
+    container_name: aegis-redpanda-3
+    depends_on:
+      - redpanda-1
+    command:
+      - redpanda
+      - start
+      - --smp 1
+      - --memory 512M
+      - --reserve-memory 0M
+      - --overprovisioned
+      - --node-id 3
+      - --seeds redpanda-1:33145
+      - --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:39092
+      - --advertise-kafka-addr internal://redpanda-3:9092,external://localhost:39092
+      - --rpc-addr 0.0.0.0:33145
+      - --advertise-rpc-addr redpanda-3:33145
+    ports:
+      - "39092:39092"
+
+  # Waits until all 3 brokers joined, then creates the topics. Safe to re-run (existing topics are kept).
+  redpanda-init:
+    image: docker.redpanda.com/redpandadata/redpanda:v24.2.4
+    container_name: aegis-full-redpanda-init
+    depends_on:
+      - redpanda-1
+      - redpanda-2
+      - redpanda-3
+    entrypoint: /bin/sh
+    command:
+      - -c
+      - |
+        export RPK_BROKERS=redpanda-1:9092,redpanda-2:9092,redpanda-3:9092
+        until [ "$$(rpk cluster info --print-brokers 2>/dev/null | grep -c 'redpanda-[123] ')" -ge 3 ]; do
+          echo "waiting for 3 brokers..."; sleep 2
+        done
+        for t in order-requests order-accepted order-rejected execution-events; do
+          rpk topic create $$t -p 3 -r 3 || true
+        done
+        rpk topic create enforcement-events -p 1 -r 3 || true
+        rpk topic list
+
+  # =========================================================================
+  # 13 SERVICE NODES (:8080 - :8092)
+  # =========================================================================
+  node-0:
+    image: nginx:1.27-alpine
+    container_name: node-0-gateway
+    volumes:
+      - ./nginx/nginx.docker.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "8080:8080"
+    depends_on:
+      - node-1a
+      - node-1b
+
+  node-1a:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: order-ingestion-service
+    container_name: node-1a-ingestion
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8081
+      NODE_ID: node-1a
+    ports:
+      - "8081:8081"
+
+  node-1b:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: order-ingestion-service
+    container_name: node-1b-ingestion
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8082
+      NODE_ID: node-1b
+    ports:
+      - "8082:8082"
+
+  node-2:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: account-wallet-service
+    container_name: node-2-wallet
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres-ssot:5432/aegis_ledger
+    ports:
+      - "8083:8083"
+    depends_on:
+      redpanda-init:
+        condition: service_completed_successfully
+      postgres-ssot:
+        condition: service_healthy
+
+  node-3a:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: matching-engine-service
+    container_name: matching-node-3a
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8084
+      NODE_ID: node-3a
+    ports:
+      - "8084:8084"
+
+  node-3b:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: matching-engine-service
+    container_name: matching-node-3b
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8085
+      NODE_ID: node-3b
+    ports:
+      - "8085:8085"
+
+  node-3c:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: matching-engine-service
+    container_name: matching-node-3c
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8086
+      NODE_ID: node-3c
+    ports:
+      - "8086:8086"
+
+  node-4:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: market-data-service
+    container_name: node-4-market-data
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8087
+    ports:
+      - "8087:8087"
+
+  node-5:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: surveillance-risk-service
+    container_name: node-5-surveillance
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8088
+    ports:
+      - "8088:8088"
+
+  node-6:
+    <<: *java-node
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: enforcement-governance-service
+    container_name: node-6-enforcement
+    environment:
+      <<: *kafka-env
+      SERVER_PORT: 8089
+    ports:
+      - "8089:8089"
+
+  node-7:
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: aegis-mcp-server
+    container_name: node-7-mcp-server
+    environment:
+      SERVER_PORT: 8090
+      SURVEILLANCE_URL: http://node-5:8088
+      ENFORCEMENT_URL: http://node-6:8089
+    ports:
+      - "8090:8090"
+
+  node-8:
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: autonomous-secops-agent
+    container_name: node-8-secops-agent
+    environment:
+      SERVER_PORT: 8091
+      MCP_SERVER_URL: http://node-7:8090
+      # Ollama runs on the host (it needs the GPU)
+      LLM_API_URL: http://host.docker.internal:11434/api/generate
+      LLM_MODEL: qwen2.5:7b
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8091:8091"
+
+  node-9:
+    build:
+      <<: *java-build
+      args:
+        SERVICE_NAME: aegis-client-suite
+    container_name: node-9-client-suite
+    environment:
+      SERVER_PORT: 8092
+      GATEWAY_URL: http://node-0:8080
+      AGENT_URL: http://node-8:8091
+    ports:
+      - "8092:8092"
