@@ -1,0 +1,17 @@
+server:
+  port: ${SERVER_PORT:8090}
+
+spring:
+  application:
+    name: aegis-mcp-server
+
+surveillance:
+  url: ${SURVEILLANCE_URL:http://localhost:8088}
+
+enforcement:
+  url: ${ENFORCEMENT_URL:http://localhost:8089}
+
+mcp:
+  # Browsers send an Origin header; the MCP spec requires rejecting unexpected origins
+  # (DNS-rebinding protection). Requests without Origin (agents, CLI clients) are always allowed.
+  allowed-origins: ${MCP_ALLOWED_ORIGINS:http://localhost,http://127.0.0.1}
