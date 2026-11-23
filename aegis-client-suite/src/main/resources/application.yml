@@ -1,0 +1,14 @@
+server:
+  port: ${SERVER_PORT:8092}
+
+spring:
+  application:
+    name: aegis-client-suite
+
+# The dashboard's browser code only talks to this service (same origin); this service calls the
+# gateway and the agent server-side, so the same build works on localhost, in Docker and on a LAN.
+gateway:
+  url: ${GATEWAY_URL:http://localhost:8080}
+
+agent:
+  url: ${AGENT_URL:http://localhost:8091}
