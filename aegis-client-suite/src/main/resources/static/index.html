@@ -42,6 +42,7 @@
     <h1>AegisExchange — Trader &amp; SecOps Dashboard <small style="font-weight:normal;color:var(--muted)">(Node-9 :8092)</small></h1>
     <p>Orders go through the API Gateway (Node-0 :8080) → Ingestion (1A/1B) → Wallet SSOT (2) → Matching cluster (3A/3B/3C) → read replicas (4, 5). SecOps: Agent (8) → MCP server (7) → Governance (6).</p>
 </header>
+<div id="offline" style="display:none;margin:0 24px;padding:12px 16px;border-radius:8px;background:#ffebe9;border:1px solid #ff8182;color:#82071e;font-size:14px"></div>
 <main>
     <section class="card wide">
         <h2>1. Traffic &amp; attack simulator <small>all orders are sent through the gateway</small></h2>
@@ -99,8 +100,24 @@
     const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
     const num = (v, d = 2) => v == null ? '—' : Number(v).toFixed(d);
 
+    const OFFLINE_PANELS = ['quotes', 'proposals', 'spoofing', 'wash', 'velocity', 'wallet'];
+
+    // The page must be served by Node-9 (http://localhost:8092); opened as a file it has no backend
+    function showOffline(reason) {
+        const banner = $('offline');
+        banner.style.display = 'block';
+        banner.innerHTML = reason === 'file'
+            ? '<b>Opened as a local file.</b> This dashboard only works when served by Node-9: run <code>start.bat</code>, then open <a href="http://localhost:8092">http://localhost:8092</a>.'
+            : '<b>Dashboard backend (Node-9 :8092) is not reachable.</b> Is the cluster running? Start it with <code>start.bat</code>. Retrying every 3 s…';
+        OFFLINE_PANELS.forEach(id => $(id).innerHTML = '<div class="empty">Unavailable: dashboard backend not reachable.</div>');
+    }
+
     async function call(path, options) {
+        if (location.protocol === 'file:') {
+            throw new Error('Dashboard opened as a file; open http://localhost:8092 instead');
+        }
         const res = await fetch(path, options);
+        $('offline').style.display = 'none';
         const text = await res.text();
         let body;
         try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
@@ -122,7 +139,8 @@
             const r = await call(btn.dataset.run, {method: 'POST'});
             $('simResult').textContent = `HTTP ${r.status}\n` + JSON.stringify(r.body, null, 2);
         } catch (e) {
-            $('simResult').textContent = 'Request failed: ' + e;
+            $('simResult').textContent = 'Request failed: ' + e.message;
+            showOffline(location.protocol === 'file:' ? 'file' : 'down');
         } finally {
             btn.disabled = false;
             setTimeout(refresh, 800);
@@ -131,6 +149,7 @@
 
     $('orderForm').addEventListener('submit', async ev => {
         ev.preventDefault();
+        if (location.protocol === 'file:') { showOffline('file'); return; }
         const f = new FormData(ev.target);
         const order = {
             userId: f.get('userId'), ticker: f.get('ticker'), side: f.get('side'),
@@ -209,12 +228,16 @@
 
             await refreshWallet();
         } catch (e) {
-            console.warn('refresh failed', e);
+            showOffline(location.protocol === 'file:' ? 'file' : 'down');
         }
     }
 
-    refresh();
-    setInterval(refresh, 3000);
+    if (location.protocol === 'file:') {
+        showOffline('file');
+    } else {
+        refresh();
+        setInterval(refresh, 3000);
+    }
 </script>
 </body>
 </html>
