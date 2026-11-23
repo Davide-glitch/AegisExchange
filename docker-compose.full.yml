@@ -286,9 +286,9 @@ services:
     environment:
       SERVER_PORT: 8091
       MCP_SERVER_URL: http://node-7:8090
-      # Ollama runs on the host (it needs the GPU)
-      LLM_API_URL: http://host.docker.internal:11434/api/generate
-      LLM_MODEL: qwen2.5:7b
+      # Ollama runs on the host (it needs the GPU); qwen3:8b chooses the MCP tools
+      LLM_BASE_URL: http://host.docker.internal:11434
+      LLM_MODEL: qwen3:8b
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
