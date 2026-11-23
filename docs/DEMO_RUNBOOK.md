@@ -72,13 +72,16 @@ Restart with `start-node.bat node-1a`.
 1. Click **Spoofing attack**, **Wash-trade ring** and **Order flood**. The surveillance panel
    shows `spoofer-bot` (5 cancels, 0 fills), the `wash-bot-a ↔ wash-bot-b` ring on MSFT, and
    `flood-bot` at about 30 orders/s.
-2. Click **Run AI SecOps audit now** (or wait for the 60 s schedule). The agent:
-   - connects to the MCP server (`initialize`) and calls the read tools
-     `get_spoofing_suspects`, `get_wash_trade_rings` and `get_order_velocity_anomalies`;
-   - asks the LLM (Ollama) for a one-sentence justification per anomaly;
-   - files each one with the `propose_enforcement` tool. Proposals appear as **PENDING**.
-3. Explain the human-in-the-loop design: the AI can only *propose*; nothing is enforced until a
-   human approves.
+2. Click **Run AI SecOps audit now** (or wait for the 60 s schedule). The agent connects to the
+   MCP server (`initialize`, `tools/list`) and hands the tools to `qwen3:8b`. **The model decides**
+   which tools to call: the result's `toolCalls` shows its choices, e.g. the three read tools
+   followed by `propose_enforcement` for each offender, with a reason citing the numbers.
+   Proposals appear as **PENDING**; `summary` is the model's own report. An audit takes roughly
+   10–60 s on a laptop GPU.
+3. Explain the safety design: the model can only *propose*. Code-level guardrails reject any
+   proposal whose target did not appear in this audit's surveillance results (listed under
+   `proposalsRejected`), and nothing is enforced until a human approves. If Ollama is not
+   running, the agent falls back to a fixed rule-based procedure (`mode: RULES`).
 4. Click **Approve & enforce** on `FREEZE_ACCOUNT spoofer-bot` (and `THROTTLE_TRADER flood-bot`).
    Approval publishes to `enforcement-events`; every ingestion and matching node applies it.
 5. In **Submit an order**, choose `spoofer-bot` and submit: **HTTP 403** "Account is frozen by

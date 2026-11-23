@@ -4,7 +4,8 @@ Three ways to run AegisExchange, from simplest to most distributed.
 
 **Prerequisites:** JDK 21, Docker Desktop, and Maven (on `PATH`, or the copy bundled with
 IntelliJ IDEA, which `setup.bat` finds automatically). Optional: [Ollama](https://ollama.com)
-for AI-written justifications; without it the SecOps agent writes rule-based ones.
+with `qwen3:8b` (`ollama pull qwen3:8b`, 5.2 GB, fits an 8 GB GPU) so the SecOps agent's LLM
+chooses the MCP tools; without it the agent falls back to a fixed rule-based procedure.
 
 ---
 
@@ -85,7 +86,7 @@ java -Daegis.node=node-8 -jar autonomous-secops-agent-1.0.0.jar        --SERVER_
 
 The MCP server and the agent find Node-5, Node-6 and Ollama on `localhost` by default.
 Override them with `--SURVEILLANCE_URL=…`, `--ENFORCEMENT_URL=…`, `--MCP_SERVER_URL=…` or
-`--LLM_API_URL=…` if you place them differently.
+`--LLM_BASE_URL=…` if you place them differently.
 
 Copy the jars to Laptops 2 and 3 after running `setup.bat` on Laptop 1. Each laptop only needs
 a JDK 21.
@@ -104,7 +105,8 @@ a JDK 21.
 | `SURVEILLANCE_URL`, `ENFORCEMENT_URL` | `http://localhost:8088`, `:8089` | MCP server |
 | `MCP_ALLOWED_ORIGINS` | `http://localhost,http://127.0.0.1` | MCP server (browser origin check) |
 | `MCP_SERVER_URL` | `http://localhost:8090` | agent |
-| `LLM_API_URL`, `LLM_MODEL`, `LLM_ENABLED` | `http://localhost:11434/api/generate`, `qwen2.5:7b`, `true` | agent |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_ENABLED`, `LLM_THINK` | `http://localhost:11434`, `qwen3:8b`, `true`, `false` | agent (Ollama) |
+| `AGENT_MODE`, `AGENT_MAX_STEPS` | `llm`, `8` | agent: `llm` lets the model choose the MCP tools, `rules` uses a fixed procedure |
 | `AGENT_INTERVAL_MS` | `60000` | agent audit period |
 | `GATEWAY_URL`, `AGENT_URL` | `http://localhost:8080`, `http://localhost:8091` | client suite |
 

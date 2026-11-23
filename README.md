@@ -77,7 +77,7 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
 | **Node-5** | `surveillance-risk-service` | `:8088` | Embedded H2 | Spoofing, wash-trading-ring and order-flooding detection |
 | **Node-6** | `enforcement-governance-service` | `:8089` | Embedded H2 | AI proposals (`PENDING`/`APPROVED`), human approval, publishes `enforcement-events` |
 | **Node-7** | `aegis-mcp-server` | `:8090` | Stateless | MCP server (JSON-RPC 2.0, Streamable HTTP) exposing 4 SecOps tools |
-| **Node-8** | `autonomous-secops-agent` | `:8091` | Stateless | 60 s audit loop: MCP tools → Ollama justification → `PENDING` proposals |
+| **Node-8** | `autonomous-secops-agent` | `:8091` | Stateless | 60 s audit loop: an Ollama model (`qwen3:8b`) chooses the MCP tools and files `PENDING` proposals, within code guardrails |
 | **Node-9** | `aegis-client-suite` | `:8092` | Stateless | Web dashboard and bot simulator (normal, spoofing, wash trading, flooding) |
 
 ---
@@ -126,6 +126,14 @@ at `/swagger-ui.html`.
 | `propose_enforcement` | write | Files a `PENDING` proposal; a human must approve it |
 
 Any MCP client can connect, e.g. `claude mcp add --transport http aegis http://localhost:8090/mcp`.
+
+### AI agent (Node-8)
+
+By default (`AGENT_MODE=llm`) the agent gives the MCP tool list to a local Ollama model
+(`qwen3:8b`, 5.2 GB, fits an 8 GB GPU), and the model decides which tools to call and what to
+propose. Guardrails in code reject proposals for targets that are not in this audit's surveillance
+results, prevent duplicates and limit the number of steps; every proposal still needs human
+approval. If Ollama is unavailable the agent falls back to a fixed rule-based procedure.
 
 ---
 
