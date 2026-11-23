@@ -7,7 +7,7 @@ rem  Run again after every code change (it rebuilds the jars).
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
-set "LLM_MODEL=qwen2.5:7b"
+set "LLM_MODEL=qwen3:8b"
 
 echo.
 echo === [1/5] Checking Java 21 ===
@@ -54,12 +54,12 @@ echo.
 echo === [5/5] AI agent model (optional) ===
 where ollama >nul 2>nul
 if errorlevel 1 (
-    echo Ollama not found - the SecOps agent will use rule-based justifications.
+    echo Ollama not found - the SecOps agent will run in rules mode.
     echo Install Ollama from https://ollama.com to get AI-written justifications.
 ) else (
     ollama list | findstr /b /c:"%LLM_MODEL%" >nul
     if errorlevel 1 (
-        choice /c YN /t 20 /d N /m "Download Ollama model %LLM_MODEL% now (about 4.7 GB)? Defaults to N in 20s"
+        choice /c YN /t 20 /d N /m "Download Ollama model %LLM_MODEL% now (about 5.2 GB)? Defaults to N in 20s"
         if !errorlevel! EQU 1 ollama pull %LLM_MODEL%
     ) else (
         echo Ollama model %LLM_MODEL% already present.
