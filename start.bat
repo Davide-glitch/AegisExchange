@@ -13,7 +13,6 @@ rem         start.bat nobrowser  same, without opening the browser
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
-set "JVM_OPTS=-Xms64m -Xmx256m"
 
 for %%M in (order-ingestion-service account-wallet-service matching-engine-service market-data-service surveillance-risk-service enforcement-governance-service aegis-mcp-server autonomous-secops-agent aegis-client-suite) do (
     if not exist "%%M\target\%%M-1.0.0.jar" (
@@ -63,7 +62,7 @@ echo   Dashboard     http://localhost:8092
 echo   Gateway       http://localhost:8080
 echo   Swagger UI    http://localhost:8081/swagger-ui.html  (ingestion), :8083 wallet, :8089 governance
 echo   MCP endpoint  http://localhost:8090/mcp
-where ollama >nul 2>nul || echo NOTE: Ollama not found - the AI agent will use rule-based justifications.
+where ollama >nul 2>nul || echo NOTE: Ollama not found - the AI agent will run in rules mode.
 echo Nodes need about 20-40 seconds to finish starting.
 
 if /i not "%~1"=="nobrowser" (

@@ -12,7 +12,9 @@ rem  -Daegis.node=<id> marks the JVM so stop.bat / kill-node.bat can find it.
 rem ===========================================================================
 setlocal
 cd /d "%~dp0"
-set "JVM_OPTS=-Xms64m -Xmx256m"
+rem Lean JVM settings so 12 nodes fit on a laptop: serial GC, C1-only JIT, smaller code cache,
+rem metaspace and thread stacks (each node needs roughly half the memory of the defaults)
+set "JVM_OPTS=-Xms32m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=192m -Xss512k"
 
 if /i "%~1"=="node-1a" call :run "AEGIS Node-1A Ingestion :8081"        order-ingestion-service        node-1a-ingestion   "--SERVER_PORT=8081 --NODE_ID=node-1a" & goto :end
 if /i "%~1"=="node-1b" call :run "AEGIS Node-1B Ingestion :8082"        order-ingestion-service        node-1b-ingestion   "--SERVER_PORT=8082 --NODE_ID=node-1b" & goto :end
@@ -39,6 +41,13 @@ rem  :run "<window title>" <module> <log/marker id> "<spring arguments>"
 :run
 if not exist "%~2\target\%~2-1.0.0.jar" (
     echo ERROR: %~2\target\%~2-1.0.0.jar is missing. Run setup.bat first.
+    exit /b 1
+)
+rem A Spring Boot repackage leaves <jar>.original next to the executable jar. Without it the jar
+rem is a plain library jar (e.g. rebuilt by an IDE) and "java -jar" fails with "no main manifest".
+if not exist "%~2\target\%~2-1.0.0.jar.original" (
+    echo ERROR: %~2\target\%~2-1.0.0.jar is not an executable Spring Boot jar
+    echo        ^(probably rebuilt by an IDE^). Run stop.bat, then setup.bat to rebuild it.
     exit /b 1
 )
 if not exist logs mkdir logs

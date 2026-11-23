@@ -8,7 +8,8 @@ rem ===========================================================================
 cd /d "%~dp0"
 
 echo Stopping Java nodes...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$nodes = Get-CimInstance Win32_Process -Filter \"Name='java.exe'\" | Where-Object { $_.CommandLine -match '-Daegis\.node=' }; foreach ($n in $nodes) { Stop-Process -Id $n.ProcessId -Force -ErrorAction SilentlyContinue; Stop-Process -Id $n.ParentProcessId -Force -ErrorAction SilentlyContinue }; Write-Host ('  stopped ' + @($nodes).Count + ' node(s)')"
+rem Kills the JVMs and their windows; also closes windows of nodes that already crashed
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '-Daegis\.node=' }; $java = @($p | Where-Object { $_.Name -eq 'java.exe' }).Count; foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Host ('  stopped ' + $java + ' running node(s), closed ' + @($p | Where-Object { $_.Name -eq 'cmd.exe' }).Count + ' window(s)')"
 
 echo Stopping Docker infrastructure...
 docker compose down
