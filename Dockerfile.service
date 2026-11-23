@@ -1,0 +1,12 @@
+# Universal image for every AegisExchange Java node.
+# Build the jars first (setup.bat or mvn clean package -DskipTests), then e.g.:
+#   docker build -f Dockerfile.service --build-arg SERVICE_NAME=order-ingestion-service -t aegis/ingestion .
+# docker-compose.full.yml builds all nodes this way.
+FROM eclipse-temurin:21-jre-alpine
+WORKDIR /app
+
+ARG SERVICE_NAME
+COPY ${SERVICE_NAME}/target/${SERVICE_NAME}-1.0.0.jar /app/app.jar
+
+ENV JAVA_TOOL_OPTIONS="-Xms64m -Xmx256m"
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

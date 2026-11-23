@@ -1,0 +1,3 @@
+# Docker only needs the built jars: keep the build context small (no sources, docs, git history)
+*
+!*/target/*-1.0.0.jar
