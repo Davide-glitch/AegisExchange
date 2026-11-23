@@ -1,0 +1,179 @@
+package com.aegis.mcp;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.MediaType;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestClientResponseException;
+
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The four AegisExchange SecOps tools exposed over MCP. Read tools query the surveillance
+ * replica (Node-5); propose_enforcement files a PENDING proposal with governance (Node-6).
+ * No tool can enforce anything directly: approval stays with a human operator.
+ */
+@Component
+public class McpToolRegistry {
+
+    /** A tool failure that is reported to the model as an MCP tool result with isError=true. */
+    public static class ToolExecutionException extends RuntimeException {
+        public ToolExecutionException(String message) {
+            super(message);
+        }
+    }
+
+    /** Requested tool does not exist: reported as a JSON-RPC "invalid params" error. */
+    public static class UnknownToolException extends RuntimeException {
+        public UnknownToolException(String name) {
+            super("Unknown tool: " + name);
+        }
+    }
+
+    private final RestClient restClient;
+    private final ObjectMapper objectMapper;
+    private final String surveillanceUrl;
+    private final String enforcementUrl;
+
+    public McpToolRegistry(ObjectMapper objectMapper,
+                           @Value("${surveillance.url:http://localhost:8088}") String surveillanceUrl,
+                           @Value("${enforcement.url:http://localhost:8089}") String enforcementUrl) {
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(Duration.ofSeconds(3));
+        requestFactory.setReadTimeout(Duration.ofSeconds(10));
+        this.restClient = RestClient.builder().requestFactory(requestFactory).build();
+        this.objectMapper = objectMapper;
+        this.surveillanceUrl = surveillanceUrl;
+        this.enforcementUrl = enforcementUrl;
+    }
+
+    /** Tool descriptors for tools/list, including JSON Schemas for the arguments. */
+    public List<Map<String, Object>> describeTools() {
+        return List.of(
+                tool("get_spoofing_suspects",
+                        "Spoofing Suspects",
+                        "List traders whose cancel-to-fill ratio is at least min_ratio and who cancelled at least 3 orders "
+                                + "(placing and cancelling orders without intent to trade).",
+                        Map.of("min_ratio", Map.of("type", "number", "default", 2.0,
+                                "description", "Minimum cancelled/filled ratio")),
+                        List.of(), true),
+                tool("get_wash_trade_rings",
+                        "Wash-Trade Rings",
+                        "List trader pairs that repeatedly traded with each other on the same ticker "
+                                + "(self-dealing that fakes volume).",
+                        Map.of("min_trades", Map.of("type", "integer", "default", 3,
+                                "description", "Minimum number of trades between the pair")),
+                        List.of(), true),
+                tool("get_order_velocity_anomalies",
+                        "Order Velocity Anomalies",
+                        "List traders whose peak order rate reached min_velocity orders per second (order flooding).",
+                        Map.of("min_velocity", Map.of("type", "integer", "default", 10,
+                                "description", "Minimum peak orders per second")),
+                        List.of(), true),
+                tool("propose_enforcement",
+                        "Propose Enforcement",
+                        "File a PENDING enforcement proposal with the governance service. It has no effect until a "
+                                + "human operator approves it. Re-proposing the same target and action returns the existing proposal.",
+                        Map.of(
+                                "targetId", Map.of("type", "string",
+                                        "description", "userId for FREEZE_ACCOUNT/THROTTLE_TRADER, ticker for HALT_TICKER"),
+                                "actionType", Map.of("type", "string",
+                                        "enum", List.of("FREEZE_ACCOUNT", "THROTTLE_TRADER", "HALT_TICKER")),
+                                "reason", Map.of("type", "string",
+                                        "description", "One-sentence justification shown to the operator")),
+                        List.of("targetId", "actionType", "reason"), false)
+        );
+    }
+
+    /** Runs a tool and returns its JSON result. */
+    public JsonNode call(String name, JsonNode args) {
+        JsonNode a = (args == null || args.isNull()) ? objectMapper.createObjectNode() : args;
+        return switch (name) {
+            case "get_spoofing_suspects" -> get(surveillanceUrl + "/api/surveillance/spoofing?minRatio="
+                    + number(a, "min_ratio", 2.0));
+            case "get_wash_trade_rings" -> get(surveillanceUrl + "/api/surveillance/wash-rings?minCrossTrades="
+                    + integer(a, "min_trades", 3));
+            case "get_order_velocity_anomalies" -> get(surveillanceUrl + "/api/surveillance/velocity?minVelocity="
+                    + integer(a, "min_velocity", 10));
+            case "propose_enforcement" -> propose(a);
+            default -> throw new UnknownToolException(name);
+        };
+    }
+
+    private JsonNode propose(JsonNode a) {
+        Map<String, String> body = new LinkedHashMap<>();
+        for (String field : List.of("targetId", "actionType", "reason")) {
+            JsonNode value = a.get(field);
+            if (value == null || !value.isTextual() || value.asText().isBlank()) {
+                throw new ToolExecutionException("Missing required string argument: " + field);
+            }
+            body.put(field, value.asText());
+        }
+        try {
+            return restClient.post()
+                    .uri(enforcementUrl + "/proposals")
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body(body)
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (RestClientResponseException e) {
+            throw new ToolExecutionException("Governance service rejected the proposal ("
+                    + e.getStatusCode().value() + "): " + e.getResponseBodyAsString());
+        } catch (Exception e) {
+            throw new ToolExecutionException("Governance service (Node-6) unavailable: " + e.getMessage());
+        }
+    }
+
+    private JsonNode get(String url) {
+        try {
+            return restClient.get().uri(url).retrieve().body(JsonNode.class);
+        } catch (Exception e) {
+            throw new ToolExecutionException("Surveillance service (Node-5) unavailable: " + e.getMessage());
+        }
+    }
+
+    private static double number(JsonNode args, String field, double fallback) {
+        JsonNode v = args.get(field);
+        if (v == null || v.isNull()) return fallback;
+        if (v.isNumber()) return v.asDouble();
+        try {
+            return Double.parseDouble(v.asText());
+        } catch (NumberFormatException e) {
+            throw new ToolExecutionException(field + " must be a number");
+        }
+    }
+
+    private static int integer(JsonNode args, String field, int fallback) {
+        JsonNode v = args.get(field);
+        if (v == null || v.isNull()) return fallback;
+        if (v.isNumber()) return v.asInt();
+        try {
+            return Integer.parseInt(v.asText());
+        } catch (NumberFormatException e) {
+            throw new ToolExecutionException(field + " must be an integer");
+        }
+    }
+
+    private static Map<String, Object> tool(String name, String title, String description,
+                                            Map<String, Object> properties, List<String> required,
+                                            boolean readOnly) {
+        Map<String, Object> schema = new LinkedHashMap<>();
+        schema.put("type", "object");
+        schema.put("properties", properties);
+        schema.put("required", required);
+
+        Map<String, Object> tool = new LinkedHashMap<>();
+        tool.put("name", name);
+        tool.put("title", title);
+        tool.put("description", description);
+        tool.put("inputSchema", schema);
+        tool.put("annotations", Map.of("readOnlyHint", readOnly, "openWorldHint", false));
+        return tool;
+    }
+}
