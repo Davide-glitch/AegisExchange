@@ -33,6 +33,12 @@ public class OrderIngestionController {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid order payload syntax"));
         }
 
+        if (!enforcementCache.isReady()) {
+            // 503 makes the Nginx gateway retry the other ingestion node (proxy_next_upstream)
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("error", "Ingestion node " + nodeId + " is still loading enforcement state"));
+        }
+
         if (enforcementCache.isAccountFrozen(request.userId())) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
                     .body(Map.of("error", "Account is frozen by SecOps Enforcement: " + request.userId()));

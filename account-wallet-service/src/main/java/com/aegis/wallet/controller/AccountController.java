@@ -24,9 +24,12 @@ public class AccountController {
     public ResponseEntity<TraderAccount> createOrTopUpAccount(
             @RequestParam String userId,
             @RequestParam(defaultValue = "100000.00") BigDecimal initialCash) {
-        TraderAccount account = accountRepo.findById(userId)
-                .orElse(new TraderAccount(userId, initialCash, BigDecimal.ZERO));
-        return ResponseEntity.ok(accountRepo.save(account));
+        // Saving an existing account here would write back a stale copy of its balances,
+        // overwriting reservations/settlements the Kafka listeners made in the meantime.
+        return accountRepo.findById(userId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.ok(
+                        accountRepo.save(new TraderAccount(userId, initialCash, BigDecimal.ZERO))));
     }
 
     @GetMapping("/me")

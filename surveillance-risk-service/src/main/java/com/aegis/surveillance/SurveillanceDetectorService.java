@@ -32,13 +32,17 @@ public class SurveillanceDetectorService {
             m.setTotalSubmitted(m.getTotalSubmitted() + 1);
         }
 
-        long nowSec = Instant.now().getEpochSecond();
-        if (m.getCurrentSecondEpoch() == nowSec) {
+        // Bucket by when ingestion created the event, not when we consume it: this service replays
+        // the topic from the earliest offset on every start, and wall-clock time would cram that
+        // whole history into a few seconds and flag everyone as flooding.
+        Instant eventTime = rawEnvelope.getHeader().getTimestamp();
+        long eventSec = (eventTime != null ? eventTime : Instant.now()).getEpochSecond();
+        if (m.getCurrentSecondEpoch() == eventSec) {
             m.setCurrentSecondCount(m.getCurrentSecondCount() + 1);
-        } else {
-            m.setCurrentSecondEpoch(nowSec);
+        } else if (eventSec > m.getCurrentSecondEpoch()) {
+            m.setCurrentSecondEpoch(eventSec);
             m.setCurrentSecondCount(1);
-        }
+        } // else: late event from an already-closed second (e.g. clock skew between ingestion nodes); ignore
         if (m.getCurrentSecondCount() > m.getPeakVelocityPerSecond()) {
             m.setPeakVelocityPerSecond(m.getCurrentSecondCount());
         }
@@ -101,7 +105,7 @@ public class SurveillanceDetectorService {
 
     private TraderRiskMetrics getOrCreate(String userId, String ticker) {
         return riskRepo.findById(userId).orElse(new TraderRiskMetrics(
-                userId, ticker, 0, 0, 0, 0, 0.0, Instant.now().getEpochSecond(), 0, 0, Instant.now()
+                userId, ticker, 0, 0, 0, 0, 0.0, 0L, 0, 0, Instant.now()
         ));
     }
 
@@ -109,8 +113,8 @@ public class SurveillanceDetectorService {
         m.setCancelToFillRatio((double) m.getTotalCancelled() / Math.max(1, m.getTotalFilled()));
         m.setUpdatedAt(Instant.now());
         if (m.isHighRiskSpoofer(2.0, 3)) {
-            log.warn("High spoofing ratio detected for user {}: ratio={.2f}, cancels={}",
-                    m.getUserId(), m.getCancelToFillRatio(), m.getTotalCancelled());
+            log.warn("High spoofing ratio detected for user {}: ratio={}, cancels={}",
+                    m.getUserId(), String.format("%.2f", m.getCancelToFillRatio()), m.getTotalCancelled());
         }
     }
 }

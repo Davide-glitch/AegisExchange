@@ -11,6 +11,8 @@ import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -60,7 +62,7 @@ public class WalletLedgerService {
             return;
         }
 
-        TraderAccount account = accountRepo.findById(order.userId()).orElse(null);
+        TraderAccount account = accountRepo.findLockedByUserId(order.userId()).orElse(null);
         if (account == null) {
             publishRejected(order, "Account does not exist: " + order.userId());
             return;
@@ -77,7 +79,7 @@ public class WalletLedgerService {
             accountRepo.save(account);
             log.info("Reserved {} cash for user {} on order {}", requiredCash, order.userId(), order.orderId());
         } else {
-            ShareHolding holding = holdingRepo.findByUserIdAndTicker(order.userId(), order.ticker()).orElse(null);
+            ShareHolding holding = holdingRepo.findLockedByUserIdAndTicker(order.userId(), order.ticker()).orElse(null);
             if (holding == null || !holding.hasAvailableShares(order.quantity())) {
                 publishRejected(order, "Insufficient available shares for " + order.ticker());
                 return;
@@ -109,7 +111,7 @@ public class WalletLedgerService {
                 order.orderId(),
                 order
         );
-        kafkaTemplate.send(Topics.ORDER_ACCEPTED, order.ticker(), acceptedEnv);
+        publishAfterCommit(Topics.ORDER_ACCEPTED, order.ticker(), acceptedEnv);
     }
 
     private void handleCancelValidation(OrderPayload cancelReq) {
@@ -137,7 +139,7 @@ public class WalletLedgerService {
                         null
                 )
         );
-        kafkaTemplate.send(Topics.ORDER_ACCEPTED, existing.getTicker(), acceptedCancel);
+        publishAfterCommit(Topics.ORDER_ACCEPTED, existing.getTicker(), acceptedCancel);
     }
 
     @KafkaListener(topics = Topics.EXECUTION_EVENTS, groupId = "wallet-ssot-group")
@@ -168,22 +170,22 @@ public class WalletLedgerService {
         BigDecimal priceImprovementRefund = buyerReservedAmount.subtract(tradeValue);
 
         // 1. Update Buyer Cash & Shares
-        accountRepo.findById(exec.buyerUserId()).ifPresent(buyer -> {
+        accountRepo.findLockedByUserId(exec.buyerUserId()).ifPresent(buyer -> {
             buyer.setReservedCash(buyer.getReservedCash().subtract(buyerReservedAmount));
             buyer.setAvailableCash(buyer.getAvailableCash().add(priceImprovementRefund));
             accountRepo.save(buyer);
         });
-        ShareHolding buyerHolding = holdingRepo.findByUserIdAndTicker(exec.buyerUserId(), exec.ticker())
+        ShareHolding buyerHolding = holdingRepo.findLockedByUserIdAndTicker(exec.buyerUserId(), exec.ticker())
                 .orElseGet(() -> new ShareHolding(null, exec.buyerUserId(), exec.ticker(), 0, 0));
         buyerHolding.setAvailableShares(buyerHolding.getAvailableShares() + exec.quantity());
         holdingRepo.save(buyerHolding);
 
         // 2. Update Seller Cash & Shares
-        accountRepo.findById(exec.sellerUserId()).ifPresent(seller -> {
+        accountRepo.findLockedByUserId(exec.sellerUserId()).ifPresent(seller -> {
             seller.setAvailableCash(seller.getAvailableCash().add(tradeValue));
             accountRepo.save(seller);
         });
-        holdingRepo.findByUserIdAndTicker(exec.sellerUserId(), exec.ticker()).ifPresent(sellerHolding -> {
+        holdingRepo.findLockedByUserIdAndTicker(exec.sellerUserId(), exec.ticker()).ifPresent(sellerHolding -> {
             sellerHolding.setReservedShares(sellerHolding.getReservedShares() - exec.quantity());
             holdingRepo.save(sellerHolding);
         });
@@ -211,13 +213,13 @@ public class WalletLedgerService {
 
             if ("BUY".equalsIgnoreCase(order.getSide())) {
                 BigDecimal unlockCash = order.getLimitPrice().multiply(BigDecimal.valueOf(qtyToRelease));
-                accountRepo.findById(order.getUserId()).ifPresent(acc -> {
+                accountRepo.findLockedByUserId(order.getUserId()).ifPresent(acc -> {
                     acc.setReservedCash(acc.getReservedCash().subtract(unlockCash));
                     acc.setAvailableCash(acc.getAvailableCash().add(unlockCash));
                     accountRepo.save(acc);
                 });
             } else {
-                holdingRepo.findByUserIdAndTicker(order.getUserId(), order.getTicker()).ifPresent(hold -> {
+                holdingRepo.findLockedByUserIdAndTicker(order.getUserId(), order.getTicker()).ifPresent(hold -> {
                     hold.setReservedShares(hold.getReservedShares() - qtyToRelease);
                     hold.setAvailableShares(hold.getAvailableShares() + qtyToRelease);
                     holdingRepo.save(hold);
@@ -240,6 +242,29 @@ public class WalletLedgerService {
                 order.orderId(),
                 rejected
         );
-        kafkaTemplate.send(Topics.ORDER_REJECTED, order.userId(), env);
+        publishAfterCommit(Topics.ORDER_REJECTED, order.userId(), env);
+    }
+
+    /**
+     * Defers the send until the surrounding database transaction has committed. Sending earlier
+     * lets the matching engine (and then settlement) see an order whose reservation and
+     * wallet_orders row are not visible yet, and publishes events for transactions that roll back.
+     * Trade-off: a crash between commit and send loses the message (a transactional outbox would close that gap).
+     */
+    private void publishAfterCommit(String topic, String key, Object value) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
+            kafkaTemplate.send(topic, key, value);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                kafkaTemplate.send(topic, key, value).whenComplete((result, ex) -> {
+                    if (ex != null) {
+                        log.error("Failed to publish to {} with key {} after commit", topic, key, ex);
+                    }
+                });
+            }
+        });
     }
 }
