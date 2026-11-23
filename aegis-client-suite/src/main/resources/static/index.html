@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AegisExchange — Trader &amp; SecOps Dashboard</title>
+    <style>
+        :root {
+            --bg: #f4f6fa; --card: #ffffff; --border: #d8dee9; --text: #1d2433; --muted: #5d6779;
+            --blue: #1f6feb; --red: #cf222e; --green: #1a7f37; --amber: #9a6700; --code: #0f172a;
+        }
+        * { box-sizing: border-box; }
+        body { font-family: "Segoe UI", system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--text); }
+        header { padding: 18px 24px 8px; }
+        header h1 { margin: 0 0 4px; font-size: 22px; }
+        header p { margin: 0; color: var(--muted); font-size: 14px; }
+        main { padding: 12px 24px 32px; display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); }
+        .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; min-width: 0; }
+        .card.wide { grid-column: 1 / -1; }
+        .card h2 { font-size: 15px; margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .card h2 small { color: var(--muted); font-weight: normal; font-size: 12px; }
+        button { padding: 8px 12px; margin: 0 6px 6px 0; border: 0; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 13px; color: #fff; }
+        button:disabled { opacity: .5; cursor: progress; }
+        .b-normal { background: var(--blue); } .b-attack { background: var(--red); } .b-ok { background: var(--green); }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; }
+        th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+        th { color: var(--muted); font-weight: 600; }
+        td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+        .empty { color: var(--muted); font-size: 13px; padding: 6px 0; }
+        .pill { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+        .pill.PENDING { background: #fff8c5; color: var(--amber); } .pill.APPROVED { background: #dafbe1; color: var(--green); }
+        pre { background: var(--code); color: #e2e8f0; padding: 10px; border-radius: 6px; overflow: auto; max-height: 180px; font-size: 12px; margin: 8px 0 0; white-space: pre-wrap; word-break: break-word; }
+        form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+        label { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); gap: 3px; }
+        input, select { padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 13px; width: 120px; }
+        h3 { font-size: 13px; margin: 14px 0 6px; color: var(--muted); }
+        .reason { color: var(--muted); font-size: 12px; max-width: 520px; }
+    </style>
+</head>
+<body>
+<header>
+    <h1>AegisExchange — Trader &amp; SecOps Dashboard <small style="font-weight:normal;color:var(--muted)">(Node-9 :8092)</small></h1>
+    <p>Orders go through the API Gateway (Node-0 :8080) → Ingestion (1A/1B) → Wallet SSOT (2) → Matching cluster (3A/3B/3C) → read replicas (4, 5). SecOps: Agent (8) → MCP server (7) → Governance (6).</p>
+</header>
+<main>
+    <section class="card wide">
+        <h2>1. Traffic &amp; attack simulator <small>all orders are sent through the gateway</small></h2>
+        <button class="b-normal" data-run="/simulator/normal-trades">Run normal trades (AAPL, NVDA, TSLA)</button>
+        <button class="b-attack" data-run="/simulator/attack/spoofing">Spoofing attack (spoofer-bot)</button>
+        <button class="b-attack" data-run="/simulator/attack/wash-trading">Wash-trade ring (wash-bot-a ↔ b)</button>
+        <button class="b-attack" data-run="/simulator/attack/flood">Order flood (flood-bot)</button>
+        <button class="b-ok" data-run="/dashboard/audit">Run AI SecOps audit now (Node-8)</button>
+        <pre id="simResult">Results appear here.</pre>
+    </section>
+
+    <section class="card">
+        <h2>2. Submit an order <small>shows the gateway's real answer (e.g. 403 when frozen)</small></h2>
+        <form id="orderForm">
+            <label>Trader
+                <select name="userId">
+                    <option>trader-1</option><option>trader-2</option><option>spoofer-bot</option>
+                    <option>wash-bot-a</option><option>wash-bot-b</option><option>flood-bot</option>
+                </select></label>
+            <label>Ticker
+                <select name="ticker"><option>AAPL</option><option>MSFT</option><option>GOOGL</option>
+                    <option>NVDA</option><option>TSLA</option><option>AMD</option></select></label>
+            <label>Side <select name="side"><option>BUY</option><option>SELL</option></select></label>
+            <label>Price <input name="price" type="number" step="0.01" min="0.01" value="185.00"></label>
+            <label>Qty <input name="quantity" type="number" min="1" value="10"></label>
+            <button class="b-normal" type="submit">Submit</button>
+        </form>
+        <pre id="orderResult">—</pre>
+        <h3>Wallet of selected trader (Node-2, PostgreSQL)</h3>
+        <div id="wallet" class="empty">—</div>
+    </section>
+
+    <section class="card">
+        <h2>3. Live quotes <small>market-data replica (Node-4, H2)</small></h2>
+        <div id="quotes" class="empty">Loading…</div>
+    </section>
+
+    <section class="card wide">
+        <h2>4. Surveillance alerts <small>risk replica (Node-5, H2)</small></h2>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px">
+            <div><h3>Spoofing suspects (cancel/fill ≥ 2, ≥ 3 cancels)</h3><div id="spoofing" class="empty">—</div></div>
+            <div><h3>Wash-trade rings (≥ 3 trades)</h3><div id="wash" class="empty">—</div></div>
+            <div><h3>Order velocity (≥ 10 orders/s)</h3><div id="velocity" class="empty">—</div></div>
+        </div>
+    </section>
+
+    <section class="card wide">
+        <h2>5. AI SecOps proposals &amp; human approval <small>governance (Node-6, H2) — approval publishes enforcement-events</small></h2>
+        <div id="proposals" class="empty">Loading…</div>
+    </section>
+</main>
+
+<script>
+    const $ = id => document.getElementById(id);
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+    const num = (v, d = 2) => v == null ? '—' : Number(v).toFixed(d);
+
+    async function call(path, options) {
+        const res = await fetch(path, options);
+        const text = await res.text();
+        let body;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = text; }
+        return {status: res.status, body};
+    }
+
+    function table(rows, columns) {
+        if (!Array.isArray(rows) || rows.length === 0) return '<div class="empty">None.</div>';
+        const head = columns.map(c => `<th class="${c.num ? 'num' : ''}">${esc(c.label)}</th>`).join('');
+        const body = rows.map(r => '<tr>' + columns.map(c =>
+            `<td class="${c.num ? 'num' : ''}">${c.html ? c.html(r) : esc(c.value(r))}</td>`).join('') + '</tr>').join('');
+        return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
+    }
+
+    document.querySelectorAll('button[data-run]').forEach(btn => btn.addEventListener('click', async () => {
+        btn.disabled = true;
+        $('simResult').textContent = 'Running ' + btn.textContent + ' …';
+        try {
+            const r = await call(btn.dataset.run, {method: 'POST'});
+            $('simResult').textContent = `HTTP ${r.status}\n` + JSON.stringify(r.body, null, 2);
+        } catch (e) {
+            $('simResult').textContent = 'Request failed: ' + e;
+        } finally {
+            btn.disabled = false;
+            setTimeout(refresh, 800);
+        }
+    }));
+
+    $('orderForm').addEventListener('submit', async ev => {
+        ev.preventDefault();
+        const f = new FormData(ev.target);
+        const order = {
+            userId: f.get('userId'), ticker: f.get('ticker'), side: f.get('side'),
+            price: Number(f.get('price')), quantity: Number(f.get('quantity'))
+        };
+        const r = await call('/simulator/order', {
+            method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(order)
+        });
+        $('orderResult').textContent = `HTTP ${r.status}\n` + JSON.stringify(r.body, null, 2);
+        setTimeout(refresh, 800);
+    });
+    document.querySelector('select[name=userId]').addEventListener('change', refreshWallet);
+
+    async function refreshWallet() {
+        const user = document.querySelector('select[name=userId]').value;
+        const r = await call('/dashboard/accounts/' + encodeURIComponent(user));
+        if (r.status !== 200 || !r.body || !r.body.account) { $('wallet').innerHTML = '<div class="empty">Unavailable.</div>'; return; }
+        const a = r.body.account;
+        $('wallet').innerHTML =
+            `<div style="font-size:13px;margin-bottom:6px">Cash available <b>${esc(num(a.availableCash))}</b> · reserved <b>${esc(num(a.reservedCash))}</b></div>` +
+            table(r.body.holdings, [
+                {label: 'Ticker', value: h => h.ticker},
+                {label: 'Available', num: true, value: h => h.availableShares},
+                {label: 'Reserved', num: true, value: h => h.reservedShares}]);
+    }
+
+    async function approve(id, btn) {
+        btn.disabled = true;
+        const r = await call('/dashboard/proposals/' + encodeURIComponent(id) + '/approve', {method: 'POST'});
+        if (r.status !== 200) alert('Approval failed: HTTP ' + r.status + ' ' + JSON.stringify(r.body));
+        refresh();
+    }
+
+    async function refresh() {
+        try {
+            const q = await call('/dashboard/quotes');
+            $('quotes').innerHTML = q.status !== 200 ? `<div class="empty">Market data unavailable (HTTP ${q.status}).</div>` :
+                table((q.body || []).sort((a, b) => a.ticker.localeCompare(b.ticker)), [
+                    {label: 'Ticker', value: r => r.ticker},
+                    {label: 'Last', num: true, value: r => num(r.lastPrice)},
+                    {label: 'Best bid', num: true, value: r => num(r.bestBid)},
+                    {label: 'Best ask', num: true, value: r => num(r.bestAsk)},
+                    {label: 'Volume', num: true, value: r => r.cumulativeVolume},
+                    {label: 'Active orders', num: true, value: r => r.activeOrdersCount}]);
+
+            const a = await call('/dashboard/alerts');
+            if (a.status === 200 && a.body) {
+                $('spoofing').innerHTML = table(a.body.spoofingSuspects, [
+                    {label: 'Trader', value: r => r.userId},
+                    {label: 'Cancels', num: true, value: r => r.totalCancelled},
+                    {label: 'Fills', num: true, value: r => r.totalFilled},
+                    {label: 'Ratio', num: true, value: r => num(r.cancelToFillRatio)}]);
+                $('wash').innerHTML = table(a.body.washTradeRings, [
+                    {label: 'Pair', value: r => r.traderA + ' ↔ ' + r.traderB},
+                    {label: 'Ticker', value: r => r.ticker},
+                    {label: 'Trades', num: true, value: r => r.crossTradesCount}]);
+                $('velocity').innerHTML = table(a.body.velocityAnomalies, [
+                    {label: 'Trader', value: r => r.userId},
+                    {label: 'Peak orders/s', num: true, value: r => r.peakVelocityPerSecond}]);
+            } else {
+                ['spoofing', 'wash', 'velocity'].forEach(id => $(id).innerHTML = `<div class="empty">Surveillance unavailable (HTTP ${a.status}).</div>`);
+            }
+
+            const p = await call('/dashboard/proposals');
+            $('proposals').innerHTML = p.status !== 200 ? `<div class="empty">Governance unavailable (HTTP ${p.status}).</div>` :
+                table(p.body, [
+                    {label: 'Proposal', value: r => r.proposalId},
+                    {label: 'Action', value: r => r.actionType},
+                    {label: 'Target', value: r => r.targetId},
+                    {label: 'Status', html: r => `<span class="pill ${esc(r.status)}">${esc(r.status)}</span>`},
+                    {label: 'AI justification', html: r => `<div class="reason">${esc(r.reason)}</div>`},
+                    {label: '', html: r => r.status === 'PENDING'
+                            ? `<button class="b-ok" data-approve="${esc(r.proposalId)}">Approve &amp; enforce</button>` : ''}]);
+            $('proposals').querySelectorAll('button[data-approve]').forEach(b =>
+                b.addEventListener('click', () => approve(b.dataset.approve, b)));
+
+            await refreshWallet();
+        } catch (e) {
+            console.warn('refresh failed', e);
+        }
+    }
+
+    refresh();
+    setInterval(refresh, 3000);
+</script>
+</body>
+</html>
