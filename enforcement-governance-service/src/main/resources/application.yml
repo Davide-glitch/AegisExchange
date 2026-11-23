@@ -1,0 +1,20 @@
+server:
+  port: ${SERVER_PORT:8089}
+
+spring:
+  application:
+    name: enforcement-governance-service
+  datasource:
+    url: jdbc:h2:mem:enforcement_proposals_db;DB_CLOSE_DELAY=-1
+    driverClassName: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: ${KAFKA_SERVERS:localhost:19092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
