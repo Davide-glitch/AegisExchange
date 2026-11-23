@@ -39,8 +39,8 @@ public class GatewayClient {
                          @Value("${agent.url:http://localhost:8091}") String agentUrl) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
-        // An agent audit waits for the LLM, so allow it plenty of time
-        requestFactory.setReadTimeout(Duration.ofSeconds(180));
+        // An agent audit runs a multi-step LLM tool-calling loop, so allow it plenty of time
+        requestFactory.setReadTimeout(Duration.ofSeconds(300));
         this.restClient = RestClient.builder().requestFactory(requestFactory).build();
         this.objectMapper = objectMapper;
         this.gatewayUrl = gatewayUrl;
