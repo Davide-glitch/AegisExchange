@@ -192,7 +192,8 @@ public class MatchingNodePipeline {
             for (MessageEnvelope<ExecutionPayload> env : pending) {
                 CompletableFuture<?> future;
                 try {
-                    future = kafkaTemplate.send(Topics.EXECUTION_EVENTS, ticker, env);
+                    future = kafkaTemplate.send(Topics.EXECUTION_EVENTS,
+                            TickerPartitioner.partitionForTicker(ticker), ticker, env);
                 } catch (RuntimeException e) {
                     future = CompletableFuture.failedFuture(e);
                 }
