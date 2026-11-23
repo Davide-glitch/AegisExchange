@@ -16,9 +16,12 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Autonomous SecOps loop (Node-8): every interval it reads the surveillance tools over MCP, turns
- * each anomaly into a sanction proposal, asks the LLM to justify it, and files it as PENDING via
- * the propose_enforcement MCP tool. It never enforces anything itself.
+ * Autonomous SecOps loop (Node-8). Every interval it audits the exchange over MCP and files
+ * PENDING enforcement proposals; it never enforces anything itself.
+ *
+ * In "llm" mode (default) the model chooses which MCP tools to call and what to propose, within
+ * the guardrails of {@link LlmToolAgent}. In "rules" mode, or when the model is unavailable, a
+ * fixed procedure turns each anomaly into a proposal and the LLM only writes the justification.
  */
 @Slf4j
 @Service
@@ -30,12 +33,22 @@ public class SecOpsAuditService {
         }
     }
 
-    public record AuditReport(String trigger, String status, Instant startedAt, Instant finishedAt,
-                              int anomaliesFound, List<String> proposalsFiled, int alreadyProposed,
-                              String error) {}
+    /**
+     * @param mode       LLM_AGENT (the model chose the tools) or RULES (fixed procedure)
+     * @param toolCalls  MCP tool calls the model made (LLM_AGENT mode only)
+     * @param proposalsRejected proposals the guardrails blocked (LLM_AGENT mode only)
+     * @param summary    the model's own summary, or why the rules mode was used
+     */
+    public record AuditReport(String trigger, String mode, String model, String status,
+                              Instant startedAt, Instant finishedAt, int steps, List<String> toolCalls,
+                              List<String> proposalsFiled, List<String> proposalsRejected,
+                              int alreadyProposed, String summary, String error) {}
 
     private final McpClient mcp;
     private final LlmJustifier justifier;
+    private final LlmToolAgent llmAgent;
+    private final OllamaChatClient llm;
+    private final boolean llmMode;
     private final double spoofingMinRatio;
     private final int washMinTrades;
     private final int floodMinVelocity;
@@ -46,15 +59,21 @@ public class SecOpsAuditService {
     private final Set<String> proposedKeys = ConcurrentHashMap.newKeySet();
     private volatile AuditReport lastReport;
 
-    public SecOpsAuditService(McpClient mcp, LlmJustifier justifier,
+    public SecOpsAuditService(McpClient mcp, LlmJustifier justifier, LlmToolAgent llmAgent, OllamaChatClient llm,
+                              @Value("${agent.mode:llm}") String mode,
+                              @Value("${llm.enabled:true}") boolean llmEnabled,
                               @Value("${agent.thresholds.spoofing-min-ratio:2.0}") double spoofingMinRatio,
                               @Value("${agent.thresholds.wash-min-trades:3}") int washMinTrades,
                               @Value("${agent.thresholds.flood-min-velocity:10}") int floodMinVelocity) {
         this.mcp = mcp;
         this.justifier = justifier;
+        this.llmAgent = llmAgent;
+        this.llm = llm;
+        this.llmMode = llmEnabled && "llm".equalsIgnoreCase(mode.trim());
         this.spoofingMinRatio = spoofingMinRatio;
         this.washMinTrades = washMinTrades;
         this.floodMinVelocity = floodMinVelocity;
+        log.info("[Node-8 SecOps] Agent mode: {}", llmMode ? "LLM_AGENT (" + llm.model() + " chooses the MCP tools)" : "RULES");
     }
 
     @Scheduled(fixedDelayString = "${agent.interval-ms:60000}", initialDelayString = "${agent.initial-delay-ms:20000}")
@@ -65,36 +84,31 @@ public class SecOpsAuditService {
     public AuditReport runAudit(String trigger) {
         Instant startedAt = Instant.now();
         if (!running.compareAndSet(false, true)) {
-            return new AuditReport(trigger, "SKIPPED_AUDIT_ALREADY_RUNNING", startedAt, Instant.now(),
-                    0, List.of(), 0, null);
+            return new AuditReport(trigger, llmMode ? "LLM_AGENT" : "RULES", llm.model(), "SKIPPED_AUDIT_ALREADY_RUNNING",
+                    startedAt, Instant.now(), 0, List.of(), List.of(), List.of(), 0, null, null);
         }
         try {
             log.info("[Node-8 SecOps] {} audit started via MCP", trigger);
             mcp.initialize();
-            List<Finding> findings = collectFindings();
-
-            List<String> filed = new ArrayList<>();
-            int alreadyProposed = 0;
-            for (Finding finding : findings) {
-                if (proposedKeys.contains(finding.key())) {
-                    alreadyProposed++;
-                    continue;
+            String fallbackReason = null;
+            if (llmMode) {
+                try {
+                    LlmToolAgent.Result r = llmAgent.runAudit(proposedKeys);
+                    lastReport = new AuditReport(trigger, "LLM_AGENT", llm.model(), "AUDIT_COMPLETED",
+                            startedAt, Instant.now(), r.steps(), r.toolCalls(), r.proposalsFiled(),
+                            r.proposalsRejected(), r.alreadyProposed(), r.summary(), null);
+                } catch (OllamaChatClient.LlmException e) {
+                    fallbackReason = "LLM agent unavailable, used rules instead: " + e.getMessage();
+                    log.warn("[Node-8 SecOps] {}", fallbackReason);
                 }
-                String reason = justifier.justify(finding.evidence(), finding.actionType());
-                JsonNode proposal = mcp.callTool("propose_enforcement", Map.of(
-                        "targetId", finding.targetId(),
-                        "actionType", finding.actionType(),
-                        "reason", reason));
-                proposedKeys.add(finding.key());
-                filed.add(proposal.path("proposalId").asText("?") + " " + finding.key());
-                log.warn("[Node-8 SecOps] Proposed {} on {}: {}", finding.actionType(), finding.targetId(), reason);
             }
-            lastReport = new AuditReport(trigger, "AUDIT_COMPLETED", startedAt, Instant.now(),
-                    findings.size(), filed, alreadyProposed, null);
+            if (!llmMode || fallbackReason != null) {
+                lastReport = runRules(trigger, startedAt, fallbackReason);
+            }
         } catch (McpClient.McpException e) {
             log.warn("[Node-8 SecOps] Audit aborted: {}", e.getMessage());
-            lastReport = new AuditReport(trigger, "MCP_UNAVAILABLE", startedAt, Instant.now(),
-                    0, List.of(), 0, e.getMessage());
+            lastReport = new AuditReport(trigger, llmMode ? "LLM_AGENT" : "RULES", llm.model(), "MCP_UNAVAILABLE",
+                    startedAt, Instant.now(), 0, List.of(), List.of(), List.of(), 0, null, e.getMessage());
         } finally {
             running.set(false);
         }
@@ -104,6 +118,30 @@ public class SecOpsAuditService {
 
     public AuditReport getLastReport() {
         return lastReport;
+    }
+
+    /** Fixed procedure: call all read tools, apply fixed rules, ask the LLM only for the wording. */
+    private AuditReport runRules(String trigger, Instant startedAt, String summary) {
+        List<Finding> findings = collectFindings();
+        List<String> filed = new ArrayList<>();
+        int alreadyProposed = 0;
+        for (Finding finding : findings) {
+            if (proposedKeys.contains(finding.key())) {
+                alreadyProposed++;
+                continue;
+            }
+            String reason = justifier.justify(finding.evidence(), finding.actionType());
+            mcp.callTool("propose_enforcement", Map.of(
+                    "targetId", finding.targetId(),
+                    "actionType", finding.actionType(),
+                    "reason", reason));
+            proposedKeys.add(finding.key());
+            filed.add(finding.key());
+            log.warn("[Node-8 SecOps] Proposed {} on {}: {}", finding.actionType(), finding.targetId(), reason);
+        }
+        return new AuditReport(trigger, "RULES", llm.model(), "AUDIT_COMPLETED", startedAt, Instant.now(),
+                0, List.of(), filed, List.of(), alreadyProposed,
+                summary != null ? summary : findings.size() + " anomalies found by the fixed rules", null);
     }
 
     private List<Finding> collectFindings() {

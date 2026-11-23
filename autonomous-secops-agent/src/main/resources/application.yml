@@ -10,14 +10,21 @@ mcp:
 
 llm:
   enabled: ${LLM_ENABLED:true}
-  # Ollama generate API. Works with local models (qwen2.5:7b, llama3.1:8b) and with Ollama cloud
-  # models (tags ending in "-cloud") once you are signed in to Ollama. If Ollama is down or the
-  # model is missing, the agent falls back to a rule-based justification.
-  api-url: ${LLM_API_URL:http://localhost:11434/api/generate}
-  model: ${LLM_MODEL:qwen2.5:7b}
-  timeout-seconds: ${LLM_TIMEOUT_SECONDS:90}
+  # Ollama server. The agent uses /api/chat (tool calling) and /api/generate (justifications).
+  base-url: ${LLM_BASE_URL:http://localhost:11434}
+  # Needs a model with tool-calling support, e.g. qwen3:8b (recommended on an 8 GB GPU),
+  # qwen3:4b, llama3.1:8b, or an Ollama cloud model (tag ending in "-cloud") once signed in.
+  model: ${LLM_MODEL:qwen3:8b}
+  # Reasoning ("thinking") before answering: better decisions, but much slower on a laptop GPU
+  think: ${LLM_THINK:false}
+  timeout-seconds: ${LLM_TIMEOUT_SECONDS:120}
 
 agent:
+  # llm   = the model chooses which MCP tools to call and what to propose (falls back to rules
+  #         if Ollama or the model is unavailable)
+  # rules = fixed tool order and fixed rules; the LLM only writes the justification
+  mode: ${AGENT_MODE:llm}
+  max-steps: ${AGENT_MAX_STEPS:8}
   interval-ms: ${AGENT_INTERVAL_MS:60000}
   initial-delay-ms: ${AGENT_INITIAL_DELAY_MS:20000}
   thresholds:
