@@ -52,7 +52,9 @@ services:
     image: nginx:1.27-alpine
     container_name: aegis-node-0-gateway
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      # Single laptop: nginx/nginx.conf. The 2-laptop scripts point NGINX_CONF at a generated
+      # config whose upstreams include the other laptop's IP.
+      - ${NGINX_CONF:-./nginx/nginx.conf}:/etc/nginx/nginx.conf:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:
