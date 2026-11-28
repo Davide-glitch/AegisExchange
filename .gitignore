@@ -56,3 +56,6 @@ data/
 
 # Node logs written by start.bat
 logs/
+
+# Preview screenshots from docs/architecture/build_a3.py --preview
+docs/architecture/page-*.png
