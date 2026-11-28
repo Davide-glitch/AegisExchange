@@ -51,7 +51,7 @@ if not exist "%~2\target\%~2-1.0.0.jar.original" (
     exit /b 1
 )
 rem Fail fast with a clear message when another program already uses this node's port
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$m = [regex]::Match('%~4', 'SERVER_PORT=(\d+)'); if (-not $m.Success) { exit 0 }; $port = [int]$m.Groups[1].Value; $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; Write-Host ('ERROR: port ' + $port + ' is already in use by ' + $p.ProcessName + ' (pid ' + $c.OwningProcess + '). Stop that program first.'); exit 1 }"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$m = [regex]::Match('%~4', 'SERVER_PORT=(\d+)'); if (-not $m.Success) { exit 0 }; $port = [int]$m.Groups[1].Value; $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; Write-Host ('ERROR: port ' + $port + ' is already in use by ' + $p.ProcessName + ' (pid ' + $c.OwningProcess + '). Stop that program first.'); exit 1 }; exit 0"
 if errorlevel 1 exit /b 1
 if not exist logs mkdir logs
 echo   %~1
