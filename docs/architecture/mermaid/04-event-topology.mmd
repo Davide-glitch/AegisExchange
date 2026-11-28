@@ -1,0 +1,52 @@
+flowchart LR
+  subgraph PRODUCERS["Producers"]
+    direction TB
+    P1["Node-1A / 1B ingestion"]
+    P2["Node-2 wallet<br/>(transactional outbox → OutboxRelay)"]
+    P3["Node-3A/3B/3C matching<br/>(retry until delivered)"]
+    P6["Node-6 governance<br/>(on human approval or lift)"]
+  end
+
+  subgraph TOPICS["Redpanda topics · every message is a MessageEnvelope"]
+    direction TB
+    T1[["order-requests · 3p · key userId<br/>OrderRequested (NEW / CANCEL)"]]
+    T2[["order-accepted · 3p · TickerPartitioner<br/>OrderAccepted"]]
+    T3[["order-rejected · 3p · key userId<br/>OrderRejected"]]
+    T4[["execution-events · 3p · TickerPartitioner<br/>TradeExecuted · OrderCancelled"]]
+    T5[["enforcement-events · 1p · key targetId<br/>EnforcementActivated"]]
+  end
+
+  subgraph CONSUMERS["Consumers (consumer group)"]
+    direction TB
+    C2["Node-2 wallet<br/>wallet-ssot-group"]
+    C3["Node-3x matching<br/>matching-engine-cluster (partitions shared)"]
+    C3E["Node-3x halt registry<br/>matching-enforcement-#lt;node#gt; (replay)"]
+    C1E["Node-1x sanctions cache<br/>ingestion-enforcement-cache-#lt;node#gt; (replay)"]
+    C4["Node-4 market data<br/>market-data-h2-replica-#lt;uuid#gt; (earliest)"]
+    C5["Node-5 surveillance<br/>surveillance-h2-replica-#lt;uuid#gt; (earliest)"]
+  end
+
+  P1 --> T1
+  P2 --> T2
+  P2 --> T3
+  P3 --> T4
+  P6 --> T5
+
+  T1 --> C2
+  T1 --> C5
+  T2 --> C3
+  T2 --> C4
+  T3 --> C5
+  T4 --> C2
+  T4 --> C4
+  T4 --> C5
+  T5 --> C1E
+  T5 --> C3E
+  T5 --> C5
+
+  classDef topic fill:#343a40,stroke:#111,color:#fff
+  classDef prod fill:#2b8a3e,stroke:#1b5e20,color:#fff
+  classDef cons fill:#6741d9,stroke:#3b2585,color:#fff
+  class T1,T2,T3,T4,T5 topic
+  class P1,P2,P3,P6 prod
+  class C2,C3,C3E,C1E,C4,C5 cons

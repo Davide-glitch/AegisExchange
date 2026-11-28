@@ -1,0 +1,82 @@
+erDiagram
+  direction LR
+  TRADER_ACCOUNTS ||--o{ SHARE_HOLDINGS : "owns (user_id)"
+  TRADER_ACCOUNTS ||--o{ WALLET_ORDERS : "places (user_id)"
+
+  TRADER_ACCOUNTS {
+    string user_id PK "Node-2 PostgreSQL"
+    decimal available_cash
+    decimal reserved_cash "held for open BUY orders"
+  }
+  SHARE_HOLDINGS {
+    long id PK
+    string user_id "unique with ticker"
+    string ticker
+    int available_shares
+    int reserved_shares "held for open SELL orders"
+  }
+  WALLET_ORDERS {
+    string order_id PK
+    string user_id
+    string ticker
+    string side "BUY or SELL"
+    decimal limit_price
+    int original_qty
+    int remaining_qty
+    string status "OPEN FILLED CANCELLED"
+  }
+  OUTBOX_EVENTS {
+    long id PK "Node-2 PostgreSQL"
+    string topic
+    int kafka_partition
+    string message_key
+    text payload "MessageEnvelope JSON"
+    timestamp created_at
+    timestamp published_at "null until relayed"
+  }
+  SETTLED_TRADES {
+    string deduplication_key PK "eventId or tradeId"
+    timestamp processed_at
+  }
+  MARKET_QUOTES {
+    string ticker PK "Node-4 H2"
+    decimal last_price
+    decimal best_bid
+    decimal best_ask
+    decimal spread
+    long cumulative_volume
+    int active_orders_count
+  }
+  RESTING_ORDERS {
+    string order_id PK "Node-4 H2"
+    string ticker
+    string side "null until order-accepted"
+    decimal price
+    int remaining_qty "negative while fills arrive first"
+    boolean cancelled
+  }
+  TRADER_RISK_METRICS {
+    string user_id PK "Node-5 H2"
+    int total_submitted
+    int total_cancelled
+    int total_filled
+    int total_rejected
+    double cancel_to_fill_ratio
+    int peak_velocity_per_second
+  }
+  WASH_TRADE_RINGS {
+    long id PK "Node-5 H2"
+    string trader_a
+    string trader_b
+    string ticker
+    int cross_trades_count
+  }
+  ENFORCEMENT_PROPOSALS {
+    string proposal_id PK "Node-6 H2"
+    string target_id "userId or ticker"
+    string action_type "FREEZE THROTTLE HALT and their lifts"
+    string reason "AI justification"
+    string status "PENDING APPROVED LIFTED"
+    timestamp created_at
+    timestamp approved_at
+  }

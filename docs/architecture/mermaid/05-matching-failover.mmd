@@ -1,0 +1,15 @@
+stateDiagram-v2
+  direction LR
+  [*] --> Unassigned
+  Unassigned --> Rebuild: partition assigned<br/>record committed offset · bump generation<br/>seek to offset 0
+  Rebuild --> Rebuild: record below committed offset<br/>clear book once · replay into OrderBook<br/>no executions emitted
+  Rebuild --> Live: reached committed offset
+  Live --> Live: match · publish executions · ack after delivery
+  Live --> Revoked: node joins or a peer dies<br/>(cooperative: only moved partitions)
+  Rebuild --> Revoked: rebalance
+  Revoked --> Unassigned: bump generation<br/>queued tasks become stale and are dropped
+  note right of Live
+    A crashed node is detected in about 10 s
+    (session timeout); a survivor takes the partition,
+    rebuilds the book and continues where the dead node stopped.
+  end note
