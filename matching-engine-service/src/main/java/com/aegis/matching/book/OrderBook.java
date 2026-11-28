@@ -40,6 +40,7 @@ public class OrderBook {
     );
 
     private final Map<String, BookEntry> activeOrdersById = new HashMap<>();
+    private final Set<String> seenOrderIds = new HashSet<>();
 
     public OrderBook(String ticker) {
         this.ticker = ticker;
@@ -86,6 +87,9 @@ public class OrderBook {
     }
 
     private List<ExecutionPayload> matchNewOrderInternal(OrderPayload incoming, int partition, long offset) {
+        if (!seenOrderIds.add(incoming.orderId())) {
+            return List.of(); // duplicate delivery of an order already processed
+        }
         List<ExecutionPayload> executions = new ArrayList<>();
         int remaining = incoming.quantity();
         int matchSeq = 0;
@@ -174,6 +178,7 @@ public class OrderBook {
             bids.clear();
             asks.clear();
             activeOrdersById.clear();
+            seenOrderIds.clear();
         } finally {
             lock.unlock();
         }
