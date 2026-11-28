@@ -42,9 +42,14 @@ public class TickerHaltRegistry implements ConsumerSeekAware {
     @KafkaListener(topics = Topics.ENFORCEMENT_EVENTS, groupId = "matching-enforcement-${node.id}")
     public void onEnforcementEvent(MessageEnvelope<?> rawEnvelope) {
         EnforcementPayload payload = objectMapper.convertValue(rawEnvelope.getBody(), EnforcementPayload.class);
-        if ("HALT_TICKER".equals(payload.actionType()) && payload.targetId() != null) {
-            haltedTickers.add(payload.targetId().toUpperCase());
-            log.warn("[{}] HALT_TICKER activated for {}", nodeId, payload.targetId());
+        if (payload.targetId() == null) return;
+        String ticker = payload.targetId().toUpperCase();
+        if ("HALT_TICKER".equals(payload.actionType())) {
+            haltedTickers.add(ticker);
+            log.warn("[{}] HALT_TICKER activated for {}", nodeId, ticker);
+        } else if ("RESUME_TICKER".equals(payload.actionType())) {
+            haltedTickers.remove(ticker);
+            log.warn("[{}] RESUME_TICKER: {} trades again", nodeId, ticker);
         }
     }
 
