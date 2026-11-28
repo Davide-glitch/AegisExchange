@@ -1,0 +1,43 @@
+sequenceDiagram
+  autonumber
+  actor T as Trader / Dashboard
+  participant G as Node-0 Gateway
+  participant I as Node-1A/1B Ingestion
+  participant B as Redpanda
+  participant W as Node-2 Wallet
+  participant P as PostgreSQL
+  participant M as Node-3x Matching
+  participant R as Node-4 / Node-5 Replicas
+
+  T->>G: POST /api/orders {userId, ticker, side, price, qty}
+  G->>I: round-robin (fails over to the other node)
+  I->>I: validate · frozen? halted? rate limit?
+  alt sanction or bad input
+    I-->>T: 403 frozen · 503 halted · 429 throttled · 400 invalid
+  else accepted at the edge
+    I->>B: order-requests (key userId) · MessageEnvelope
+    I-->>T: 202 ACCEPTED_FOR_VALIDATION + orderId
+  end
+
+  B->>W: consume order-requests (dedupe eventId)
+  W->>P: SELECT … FOR UPDATE · reserve cash or shares · insert wallet_orders
+  alt insufficient funds / shares
+    W->>B: order-rejected (outbox → OutboxRelay)
+  else reserved
+    W->>B: order-accepted (outbox row in the same transaction → OutboxRelay · TickerPartitioner)
+  end
+
+  B->>M: node that owns the ticker's partition
+  M->>M: listener put() → BlockingQueue → worker take() → OrderBook (duplicates ignored)
+  M->>B: execution-events TradeExecuted (tradeId partition-offset-seq)
+  M->>M: acknowledge offset only after delivery
+
+  B->>W: consume execution-events
+  W->>P: settle: move cash and shares · refund price improvement · dedupe tradeId
+  par read models
+    B->>R: order-accepted / execution-events → quotes, volume
+  and
+    B->>R: order-requests / executions → spoofing · wash rings · velocity
+  end
+
+  Note over T,R: Cancel = DELETE /api/orders/{id} → wallet checks owner + OPEN → order-accepted(CANCEL) → matching removes it → OrderCancelled → wallet releases the reservation

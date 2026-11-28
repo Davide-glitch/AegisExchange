@@ -1,0 +1,42 @@
+sequenceDiagram
+  autonumber
+  participant A as Node-8 SecOps agent
+  participant L as Ollama qwen3:8b (GPU)
+  participant M as Node-7 MCP server
+  participant S as Node-5 Surveillance
+  participant G as Node-6 Governance
+  actor H as Human operator (dashboard)
+  participant B as Redpanda
+  participant E as Ingestion + Matching nodes
+
+  Note over A: every 60 s, or "Run AI SecOps audit now"
+  A->>M: initialize · notifications/initialized · tools/list
+  M-->>A: 4 tools with JSON Schemas
+  A->>L: /api/chat (system prompt + tools, thresholds hidden)
+  L-->>A: tool_calls: get_spoofing_suspects, get_wash_trade_rings, get_order_velocity_anomalies
+  loop each read tool chosen by the model
+    A->>M: tools/call with POLICY thresholds (2.0 · 3 · 10)
+    M->>S: GET /api/surveillance/...
+    S-->>M: suspects / rings / anomalies
+    M-->>A: result → recorded as evidence
+  end
+  A->>L: tool results
+  L-->>A: tool_calls: propose_enforcement(target, action, reason citing numbers)
+  alt guardrail passes (target in evidence · action fits · not a duplicate)
+    A->>M: tools/call propose_enforcement
+    M->>G: POST /proposals
+    G-->>M: PENDING proposal (or the existing one)
+  else guardrail rejects
+    A->>L: "Rejected by the agent's guardrail: …"
+  end
+  L-->>A: final summary (shown in the audit report)
+
+  Note over H,G: Nothing is enforced until a human approves
+  H->>G: POST /proposals/{id}/approve
+  G->>B: enforcement-events (APPROVED only after broker ack)
+  B->>E: FREEZE_ACCOUNT · THROTTLE_TRADER · HALT_TICKER
+  E-->>H: frozen trader → 403 · throttled → 429 · halted ticker → orders cancelled
+  H->>G: Lift (dashboard) → UNFREEZE / UNTHROTTLE / RESUME approved at once
+  G->>B: enforcement-events (reversal) · original sanction marked LIFTED
+  B->>E: trader / ticker allowed again
+  Note over A,L: Ollama down or model missing → automatic fallback to fixed rules (AGENT_MODE=rules)
