@@ -59,3 +59,7 @@ logs/
 
 # Preview screenshots from docs/architecture/build_a3.py --preview
 docs/architecture/page-*.png
+
+# 2-laptop setup: per-laptop IPs and the generated gateway config
+devices.env
+nginx/nginx.2devices.conf
