@@ -71,11 +71,11 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
 |---|---|---|---|---|
 | **Node-0** | Nginx Reverse Proxy Gateway | `:8080` | Stateless (Docker) | Routing, round-robin load balancing and failover across ingestion nodes |
 | **Node-1A / 1B** | `order-ingestion-service` | `:8081` / `:8082` | In-memory sanctions cache | Edge validation, rate limiting, frozen/throttled/halted checks, publishing to Redpanda |
-| **Node-2** | `account-wallet-service` | `:8083` | PostgreSQL 16 (`:5432`) | Single Source of Truth ledger: balance holds, settlement, idempotency by `tradeId` |
+| **Node-2** | `account-wallet-service` | `:8083` | PostgreSQL 16 (`:5432`) | Single Source of Truth ledger: balance holds, settlement, deposits, idempotency by `tradeId`, transactional outbox |
 | **Node-3A / 3B / 3C** | `matching-engine-service` | `:8084` / `:8085` / `:8086` | In-memory order books | Per-ticker producer-consumer pipelines, price-time priority, REBUILD/LIVE failover |
 | **Node-4** | `market-data-service` | `:8087` | Embedded H2 | Quote replica (last price, best bid/ask, volume) built from events |
 | **Node-5** | `surveillance-risk-service` | `:8088` | Embedded H2 | Spoofing, wash-trading-ring and order-flooding detection |
-| **Node-6** | `enforcement-governance-service` | `:8089` | Embedded H2 | AI proposals (`PENDING`/`APPROVED`), human approval, publishes `enforcement-events` |
+| **Node-6** | `enforcement-governance-service` | `:8089` | Embedded H2 | AI proposals (`PENDING`/`APPROVED`/`LIFTED`), human approval and lifting, publishes `enforcement-events` |
 | **Node-7** | `aegis-mcp-server` | `:8090` | Stateless | MCP server (JSON-RPC 2.0, Streamable HTTP) exposing 4 SecOps tools |
 | **Node-8** | `autonomous-secops-agent` | `:8091` | Stateless | 60 s audit loop: an Ollama model (`qwen3:8b`) chooses the MCP tools and files `PENDING` proposals, within code guardrails |
 | **Node-9** | `aegis-client-suite` | `:8092` | Stateless | Web dashboard and bot simulator (normal, spoofing, wash trading, flooding) |
@@ -94,6 +94,9 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
    (`FREEZE_ACCOUNT`, `THROTTLE_TRADER`, `HALT_TICKER`).
 
 Every message is a `MessageEnvelope<T>` (header, properties, body) from `common-events`.
+The wallet writes its events to an outbox table in the same database transaction, and `OutboxRelay`
+publishes them, so a crash can never lose an accepted order. `enforcement-events` also carries the
+lifts (`UNFREEZE_ACCOUNT`, `UNTHROTTLE_TRADER`, `RESUME_TICKER`).
 
 ---
 
@@ -104,12 +107,13 @@ Every message is a `MessageEnvelope<T>` (header, properties, body) from `common-
 | `/api/orders` | `POST` | ingestion (via gateway) | Submit a limit order |
 | `/api/orders/{orderId}?userId=&ticker=` | `DELETE` | ingestion (via gateway) | Cancel an order |
 | `/api/accounts?userId=` | `POST` | wallet (via gateway) | Create an account |
-| `/api/accounts/me?userId=` | `GET` | wallet (via gateway) | Balances and share holdings |
+| `/api/accounts/me?userId=` | `GET` | wallet (via gateway) | Balances and share holdings (404 if unknown) |
+| `/api/accounts/{userId}/deposit?amount=` | `POST` | wallet (via gateway) | Add cash to an account |
 | `/api/market/quotes` | `GET` | market data (via gateway) | Live quotes and volume |
 | `/api/surveillance/alerts` | `GET` | surveillance (via gateway) | All alerts in one view |
 | `/api/surveillance/spoofing` · `/wash-rings` · `/velocity` | `GET` | surveillance (via gateway) | Individual detectors |
 | `/proposals` | `GET` / `POST` | governance (via gateway) | List or file enforcement proposals |
-| `/proposals/{id}/approve` | `POST` | governance (via gateway) | Approve and publish an enforcement event |
+| `/proposals/{id}/approve` | `POST` | governance (via gateway) | Approve and publish an enforcement event; approving an `UNFREEZE_ACCOUNT` / `UNTHROTTLE_TRADER` / `RESUME_TICKER` lifts the sanction |
 | `/mcp` | `POST` | MCP server `:8090` | MCP JSON-RPC endpoint (`initialize`, `tools/list`, `tools/call`) |
 | `/api/agent/audit` · `/api/agent/status` | `POST` / `GET` | agent `:8091` | Run an audit now / last audit result |
 

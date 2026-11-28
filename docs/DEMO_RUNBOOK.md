@@ -97,7 +97,8 @@ or the MCP Inspector.
 - Repeated **normal trades** between `trader-1` and `trader-2` eventually form a "wash ring"
   (≥ 3 trades between the same pair). That's a false positive of the simple heuristic, and a good
   example of why a human approves the proposals.
-- A frozen or throttled account stays sanctioned until the cluster restarts (there is no
-  "lift sanction" action). `stop.bat` + `start.bat` gives a clean exchange.
+- Lift a sanction with the **Lift** button next to an APPROVED proposal: it files and approves
+  `UNFREEZE_ACCOUNT` / `UNTHROTTLE_TRADER` / `RESUME_TICKER` and the original shows as LIFTED.
+  `stop.bat` + `start.bat` gives a completely clean exchange.
 - The surveillance counters and quotes replay from the event log on every restart. Wallet state
   is in PostgreSQL inside a container without a volume, so `stop.bat` resets it.
