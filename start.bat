@@ -23,6 +23,10 @@ for %%M in (order-ingestion-service account-wallet-service matching-engine-servi
 
 docker info >nul 2>nul || (echo ERROR: Docker is not running. Start Docker Desktop first. & exit /b 1)
 
+echo Checking that the node ports 8081-8092 are free...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$busy = @(); foreach ($port in 8081..8092) { $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; $busy += ('  port ' + $port + ' is used by ' + $p.ProcessName + ' (pid ' + $c.OwningProcess + ')') } }; if ($busy) { Write-Host 'ERROR: ports needed by AegisExchange nodes are already in use:'; $busy | ForEach-Object { Write-Host $_ }; Write-Host 'Run stop.bat if these are old AegisExchange nodes, otherwise close those programs (e.g. another dev server).'; exit 1 }"
+if errorlevel 1 exit /b 1
+
 echo === Starting infrastructure: PostgreSQL, Redpanda, Nginx gateway (Node-0 :8080) ===
 docker compose up -d
 if errorlevel 1 (echo ERROR: docker compose up failed. & exit /b 1)

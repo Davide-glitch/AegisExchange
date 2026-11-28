@@ -50,6 +50,9 @@ if not exist "%~2\target\%~2-1.0.0.jar.original" (
     echo        ^(probably rebuilt by an IDE^). Run stop.bat, then setup.bat to rebuild it.
     exit /b 1
 )
+rem Fail fast with a clear message when another program already uses this node's port
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$m = [regex]::Match('%~4', 'SERVER_PORT=(\d+)'); if (-not $m.Success) { exit 0 }; $port = [int]$m.Groups[1].Value; $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; Write-Host ('ERROR: port ' + $port + ' is already in use by ' + $p.ProcessName + ' (pid ' + $c.OwningProcess + '). Stop that program first.'); exit 1 }"
+if errorlevel 1 exit /b 1
 if not exist logs mkdir logs
 echo   %~1
 start "%~1" cmd /k java %JVM_OPTS% -Daegis.node=%~3 -jar "%~2\target\%~2-1.0.0.jar" --logging.file.name=logs/%~3.log %~4
