@@ -64,6 +64,10 @@ public class GatewayClient {
         return send(method, gatewayUrl + path, null);
     }
 
+    public Response post(String path, Object jsonBody) {
+        return send(HttpMethod.POST, gatewayUrl + path, jsonBody);
+    }
+
     public Response agent(HttpMethod method, String path) {
         return send(method, agentUrl + path, null);
     }
