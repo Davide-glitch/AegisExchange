@@ -18,6 +18,8 @@ llm:
   # Reasoning ("thinking") before answering: better decisions, but much slower on a laptop GPU
   think: ${LLM_THINK:false}
   timeout-seconds: ${LLM_TIMEOUT_SECONDS:120}
+  # How long Ollama keeps the model in memory after a request ("0" = unload immediately)
+  keep-alive: ${LLM_KEEP_ALIVE:30s}
 
 agent:
   # llm   = the model chooses which MCP tools to call and what to propose (falls back to rules
