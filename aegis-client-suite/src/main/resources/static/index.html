@@ -176,6 +176,12 @@
                 {label: 'Reserved', num: true, value: h => h.reservedShares}]);
     }
 
+    // One delegated listener survives re-renders (no per-refresh listeners piling up)
+    $('proposals').addEventListener('click', ev => {
+        const btn = ev.target.closest('button[data-approve]');
+        if (btn && !btn.disabled) approve(btn.dataset.approve, btn);
+    });
+
     async function approve(id, btn) {
         btn.disabled = true;
         const r = await call('/dashboard/proposals/' + encodeURIComponent(id) + '/approve', {method: 'POST'});
@@ -223,8 +229,6 @@
                     {label: 'AI justification', html: r => `<div class="reason">${esc(r.reason)}</div>`},
                     {label: '', html: r => r.status === 'PENDING'
                             ? `<button class="b-ok" data-approve="${esc(r.proposalId)}">Approve &amp; enforce</button>` : ''}]);
-            $('proposals').querySelectorAll('button[data-approve]').forEach(b =>
-                b.addEventListener('click', () => approve(b.dataset.approve, b)));
 
             await refreshWallet();
         } catch (e) {
