@@ -109,7 +109,7 @@
         banner.innerHTML = reason === 'file'
             ? '<b>Opened as a local file.</b> This dashboard only works when served by Node-9: run <code>start.bat</code>, then open <a href="http://localhost:8092">http://localhost:8092</a>.'
             : '<b>Dashboard backend (Node-9 :8092) is not reachable.</b> Is the cluster running? Start it with <code>start.bat</code>. Retrying every 3 s…';
-        OFFLINE_PANELS.forEach(id => $(id).innerHTML = '<div class="empty">Unavailable: dashboard backend not reachable.</div>');
+        OFFLINE_PANELS.forEach(id => render(id, '<div class="empty">Unavailable: dashboard backend not reachable.</div>'));
     }
 
     async function call(path, options) {
@@ -166,14 +166,24 @@
     async function refreshWallet() {
         const user = document.querySelector('select[name=userId]').value;
         const r = await call('/dashboard/accounts/' + encodeURIComponent(user));
-        if (r.status !== 200 || !r.body || !r.body.account) { $('wallet').innerHTML = '<div class="empty">Unavailable.</div>'; return; }
+        if (r.status !== 200 || !r.body || !r.body.account) { render('wallet', '<div class="empty">Unavailable.</div>'); return; }
         const a = r.body.account;
-        $('wallet').innerHTML =
+        render('wallet',
             `<div style="font-size:13px;margin-bottom:6px">Cash available <b>${esc(num(a.availableCash))}</b> · reserved <b>${esc(num(a.reservedCash))}</b></div>` +
             table(r.body.holdings, [
                 {label: 'Ticker', value: h => h.ticker},
                 {label: 'Available', num: true, value: h => h.availableShares},
-                {label: 'Reserved', num: true, value: h => h.reservedShares}]);
+                {label: 'Reserved', num: true, value: h => h.reservedShares}]));
+    }
+
+    // Only touch the DOM when a panel's content changed: re-rendering every 3 s would replace
+    // the Approve buttons under the cursor and swallow clicks
+    const rendered = {};
+    function render(id, html) {
+        if (rendered[id] !== html) {
+            rendered[id] = html;
+            $(id).innerHTML = html;
+        }
     }
 
     // One delegated listener survives re-renders (no per-refresh listeners piling up)
@@ -192,35 +202,35 @@
     async function refresh() {
         try {
             const q = await call('/dashboard/quotes');
-            $('quotes').innerHTML = q.status !== 200 ? `<div class="empty">Market data unavailable (HTTP ${q.status}).</div>` :
+            render('quotes', q.status !== 200 ? `<div class="empty">Market data unavailable (HTTP ${q.status}).</div>` :
                 table((q.body || []).sort((a, b) => a.ticker.localeCompare(b.ticker)), [
                     {label: 'Ticker', value: r => r.ticker},
                     {label: 'Last', num: true, value: r => num(r.lastPrice)},
                     {label: 'Best bid', num: true, value: r => num(r.bestBid)},
                     {label: 'Best ask', num: true, value: r => num(r.bestAsk)},
                     {label: 'Volume', num: true, value: r => r.cumulativeVolume},
-                    {label: 'Active orders', num: true, value: r => r.activeOrdersCount}]);
+                    {label: 'Active orders', num: true, value: r => r.activeOrdersCount}]));
 
             const a = await call('/dashboard/alerts');
             if (a.status === 200 && a.body) {
-                $('spoofing').innerHTML = table(a.body.spoofingSuspects, [
+                render('spoofing', table(a.body.spoofingSuspects, [
                     {label: 'Trader', value: r => r.userId},
                     {label: 'Cancels', num: true, value: r => r.totalCancelled},
                     {label: 'Fills', num: true, value: r => r.totalFilled},
-                    {label: 'Ratio', num: true, value: r => num(r.cancelToFillRatio)}]);
-                $('wash').innerHTML = table(a.body.washTradeRings, [
+                    {label: 'Ratio', num: true, value: r => num(r.cancelToFillRatio)}]));
+                render('wash', table(a.body.washTradeRings, [
                     {label: 'Pair', value: r => r.traderA + ' ↔ ' + r.traderB},
                     {label: 'Ticker', value: r => r.ticker},
-                    {label: 'Trades', num: true, value: r => r.crossTradesCount}]);
-                $('velocity').innerHTML = table(a.body.velocityAnomalies, [
+                    {label: 'Trades', num: true, value: r => r.crossTradesCount}]));
+                render('velocity', table(a.body.velocityAnomalies, [
                     {label: 'Trader', value: r => r.userId},
-                    {label: 'Peak orders/s', num: true, value: r => r.peakVelocityPerSecond}]);
+                    {label: 'Peak orders/s', num: true, value: r => r.peakVelocityPerSecond}]));
             } else {
-                ['spoofing', 'wash', 'velocity'].forEach(id => $(id).innerHTML = `<div class="empty">Surveillance unavailable (HTTP ${a.status}).</div>`);
+                ['spoofing', 'wash', 'velocity'].forEach(id => render(id, `<div class="empty">Surveillance unavailable (HTTP ${a.status}).</div>`));
             }
 
             const p = await call('/dashboard/proposals');
-            $('proposals').innerHTML = p.status !== 200 ? `<div class="empty">Governance unavailable (HTTP ${p.status}).</div>` :
+            render('proposals', p.status !== 200 ? `<div class="empty">Governance unavailable (HTTP ${p.status}).</div>` :
                 table(p.body, [
                     {label: 'Proposal', value: r => r.proposalId},
                     {label: 'Action', value: r => r.actionType},
@@ -228,7 +238,7 @@
                     {label: 'Status', html: r => `<span class="pill ${esc(r.status)}">${esc(r.status)}</span>`},
                     {label: 'AI justification', html: r => `<div class="reason">${esc(r.reason)}</div>`},
                     {label: '', html: r => r.status === 'PENDING'
-                            ? `<button class="b-ok" data-approve="${esc(r.proposalId)}">Approve &amp; enforce</button>` : ''}]);
+                            ? `<button class="b-ok" data-approve="${esc(r.proposalId)}">Approve &amp; enforce</button>` : ''}]));
 
             await refreshWallet();
         } catch (e) {
