@@ -14,6 +14,10 @@ start.bat      :: starts the 13-node cluster and opens the dashboard at http://l
 stop.bat       :: stops everything
 ```
 
+**Two laptops** (your GPU laptop runs the AI, the other runs Docker and the core exchange): run
+`start-device-B.bat` on the Docker laptop, then `start-device-A.bat` on the GPU laptop. See
+[docs/TWO_LAPTOPS.md](docs/TWO_LAPTOPS.md).
+
 `kill-node.bat <id>` and `start-node.bat <id>` kill or restart a single node (for example
 `node-3a`) for fault-isolation demos. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for running
 fully in Docker or across several laptops, and [docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md) for

@@ -42,6 +42,10 @@ docker compose -f docker-compose.full.yml down
 
 ## 3. Several laptops on one network (physical distribution)
 
+> **Two laptops:** use the scripts instead of the manual steps below. See [`TWO_LAPTOPS.md`](TWO_LAPTOPS.md)
+> (`start-device-B.bat` on the Docker laptop, then `start-device-A.bat` on the GPU laptop). The
+> manual commands below remain the reference for other placements and for three laptops.
+
 Use a phone hotspot. University Wi-Fi usually blocks traffic between clients. When Windows
 asks, allow Java and Docker through the firewall for **private** networks.
 
