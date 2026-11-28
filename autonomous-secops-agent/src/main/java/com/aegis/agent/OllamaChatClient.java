@@ -32,12 +32,14 @@ public class OllamaChatClient {
     private final String chatUrl;
     private final String model;
     private final boolean think;
+    private final String keepAlive;
 
     public OllamaChatClient(ObjectMapper objectMapper,
                             @Value("${llm.base-url:http://localhost:11434}") String baseUrl,
                             @Value("${llm.model:qwen3:8b}") String model,
                             @Value("${llm.think:false}") boolean think,
-                            @Value("${llm.timeout-seconds:120}") int timeoutSeconds) {
+                            @Value("${llm.timeout-seconds:120}") int timeoutSeconds,
+                            @Value("${llm.keep-alive:30s}") String keepAlive) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
@@ -49,6 +51,7 @@ public class OllamaChatClient {
         this.chatUrl = baseUrl + "/api/chat";
         this.model = model;
         this.think = think;
+        this.keepAlive = keepAlive;
     }
 
     public String model() {
@@ -67,6 +70,7 @@ public class OllamaChatClient {
         request.set("tools", tools);
         request.put("stream", false);
         request.put("think", think);
+        request.put("keep_alive", keepAlive);
         // Deterministic decisions; a small context window keeps an 8B model fast on a laptop GPU
         request.putObject("options").put("temperature", 0).put("num_ctx", 8192);
         try {
