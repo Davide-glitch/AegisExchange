@@ -1,0 +1,56 @@
+flowchart TB
+  DASHB["Node-9 dashboard<br/>Run audit · Approve · Lift"]
+  EXT["External MCP clients"]
+
+  subgraph N8["Node-8 · autonomous-secops-agent · :8091"]
+    direction TB
+    AUD["SecOpsAuditService<br/>@Scheduled 60 s · POST /api/agent/audit<br/>mode llm (default) · rules fallback"]
+    LTA["LlmToolAgent<br/>model chooses the tools · max 8 steps<br/>guardrails: target must be in evidence<br/>action must fit target · no duplicates<br/>thresholds are policy (hidden)"]
+    OCC["OllamaChatClient<br/>/api/chat + tool definitions"]
+    LJ["LlmJustifier<br/>/api/generate (rules mode)"]
+    MCC["McpClient<br/>JSON-RPC 2.0"]
+  end
+
+  OLL["Ollama · :11434<br/>qwen3:8b · tools + thinking<br/>RTX 4070 · no API key"]
+
+  subgraph N7["Node-7 · aegis-mcp-server · :8090"]
+    direction TB
+    MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>Streamable HTTP · Origin check"]
+    MTR["McpToolRegistry<br/>get_spoofing_suspects<br/>get_wash_trade_rings<br/>get_order_velocity_anomalies<br/>propose_enforcement"]
+  end
+
+  subgraph N6["Node-6 · enforcement-governance-service · :8089"]
+    direction TB
+    EC["EnforcementController<br/>POST /proposals (dedupe) · GET /proposals<br/>POST /proposals/{id}/approve<br/>PENDING → APPROVED → LIFTED"]
+    H6[("H2 · enforcement_proposals")]
+  end
+
+  SCTL["Node-5 surveillance<br/>/api/surveillance/*"]
+  T5[["enforcement-events"]]
+
+  DASHB -->|"audit"| AUD
+  AUD --> LTA
+  AUD --> LJ
+  LTA --> OCC
+  LTA --> MCC
+  OCC -->|"localhost"| OLL
+  LJ --> OLL
+  MCC -->|"POST /mcp"| MSC
+  EXT -->|"POST /mcp"| MSC
+  MSC --> MTR
+  MTR -->|"read tools"| SCTL
+  MTR -->|"propose · PENDING"| EC
+  EC --> H6
+  DASHB -->|"approve · lift (human)"| EC
+  EC -->|"APPROVED after broker ack"| T5
+
+  classDef secops fill:#0c8599,stroke:#06505c,color:#fff
+  classDef ai fill:#f59f00,stroke:#8a5a00,color:#111
+  classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  classDef ext fill:#f1f3f5,stroke:#868e96,color:#111
+  class AUD,LTA,OCC,LJ,MCC,MSC,MTR,EC secops
+  class OLL ai
+  class H6 store
+  class T5 bus
+  class DASHB,EXT,SCTL ext

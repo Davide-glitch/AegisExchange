@@ -1,0 +1,45 @@
+flowchart LR
+  T1[["order-requests"]]
+  T2[["order-accepted"]]
+  T3[["order-rejected"]]
+  T4[["execution-events"]]
+  T5[["enforcement-events"]]
+  NGX["Node-0 gateway"]
+  MCP["Node-7 MCP server"]
+
+  subgraph N4["Node-4 · market-data-service · :8087 · group market-data-h2-replica-#lt;uuid#gt;"]
+    direction TB
+    MDS["MarketDataReplicaService<br/>one consumer thread for both topics<br/>tracks resting orders → exact best bid / ask<br/>last price · volume · active orders"]
+    MDC["MarketDataController<br/>GET /api/market/quotes"]
+    H4[("H2 in-memory<br/>market_quotes · resting_orders")]
+  end
+
+  subgraph N5["Node-5 · surveillance-risk-service · :8088 · group surveillance-h2-replica-#lt;uuid#gt;"]
+    direction TB
+    SDS["SurveillanceDetectorService<br/>one consumer thread for all topics<br/>spoofing: cancels ÷ fills ≥ 2, ≥ 3 cancels (halt cancels ignored)<br/>wash rings: ≥ 3 trades between a pair<br/>flooding: ≥ 10 orders/s by event time"]
+    SCTL["SurveillanceController<br/>/api/surveillance/alerts · spoofing<br/>wash-rings · velocity"]
+    H5[("H2 in-memory<br/>trader_risk_metrics · wash_trade_rings")]
+  end
+
+  T2 --> MDS
+  T4 --> MDS
+  MDS --> H4
+  MDC --> H4
+  T1 --> SDS
+  T3 --> SDS
+  T4 --> SDS
+  T5 -.-> SDS
+  SDS --> H5
+  SCTL --> H5
+  NGX -->|"/api/market/quotes"| MDC
+  NGX -->|"/api/surveillance"| SCTL
+  MCP -->|"tool calls"| SCTL
+
+  classDef replica fill:#6741d9,stroke:#3b2585,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
+  classDef ext fill:#f1f3f5,stroke:#868e96,color:#111
+  class MDS,MDC,SDS,SCTL replica
+  class T1,T2,T3,T4,T5 bus
+  class H4,H5 store
+  class NGX,MCP ext
