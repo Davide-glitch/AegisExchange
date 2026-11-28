@@ -1,0 +1,199 @@
+flowchart TB
+  %% ======================= CLIENTS =======================
+  subgraph CLIENTS["Clients"]
+    direction TB
+    BROWSER["Web browser<br/>Trader & SecOps dashboard"]
+    CURL["curl · Swagger UI<br/>OpenAPI on :8081 :8083 :8087 :8088 :8089"]
+    EXTMCP["External MCP clients<br/>Claude Code · MCP Inspector"]
+    HUMAN(["Human SecOps operator<br/>approves every sanction"])
+  end
+
+  %% ======================= NODE-9 =======================
+  subgraph N9["Node-9 · aegis-client-suite · :8092"]
+    direction TB
+    UI["static/index.html<br/>simulator · order form · wallet<br/>quotes · alerts · proposals · Approve · Lift"]
+    DASH["DashboardController<br/>/dashboard/* same-origin proxy<br/>/dashboard/sanctions/lift"]
+    SIM["BotSimulatorController<br/>/simulator/* normal · spoofing<br/>wash ring · flood · manual order"]
+    GWC["GatewayClient<br/>RestClient · returns 4xx/5xx as data"]
+  end
+
+  %% ======================= NODE-0 =======================
+  subgraph N0["Node-0 · Nginx API gateway · :8080 · Docker"]
+    NGX["nginx.conf<br/>/api/orders → round-robin 1A / 1B<br/>max_fails=1 · proxy_next_upstream (≈2 s failover)<br/>/api/accounts → Node-2<br/>/api/market/quotes → Node-4<br/>/api/surveillance → Node-5 · /proposals → Node-6"]
+  end
+
+  %% ======================= EDGE =======================
+  subgraph EDGE["Edge ingestion · stateless ×2"]
+    direction TB
+    subgraph N1A["Node-1A · order-ingestion-service · :8081"]
+      ING["OrderIngestionController<br/>POST /api/orders · DELETE /api/orders/{id}<br/>validate · 403 frozen · 503 halted · 429 rate"]
+      ENF["EnforcementCacheService<br/>frozen / throttled / halted sets (+ lifts)<br/>50 orders/s per user (2 if throttled)"]
+      REPLAY["EnforcementReplayTracker<br/>replays enforcement-events from offset 0<br/>503 until sanctions are loaded"]
+    end
+    N1B["Node-1B · :8082<br/>same service · NODE_ID=node-1b"]
+  end
+
+  %% ======================= NODE-2 =======================
+  subgraph N2["Node-2 · account-wallet-service · :8083 · SINGLE SOURCE OF TRUTH"]
+    direction TB
+    ACC["AccountController<br/>POST /api/accounts · GET /api/accounts/me (404 if unknown)<br/>POST /api/accounts/{id}/deposit (row lock)"]
+    WLS["WalletLedgerService<br/>reserve cash / shares · SELECT … FOR UPDATE<br/>settle trades · release on cancel<br/>idempotent by eventId / tradeId<br/>events written to the outbox in the same transaction"]
+    RELAY["OutboxRelay<br/>@Scheduled every 100 ms · publishes in id order<br/>at-least-once · consumers deduplicate"]
+    PG[("PostgreSQL 16 · :5432<br/>trader_accounts · share_holdings<br/>wallet_orders · settled_trades · outbox_events")]
+  end
+
+  %% ======================= BUS =======================
+  subgraph BUS["Redpanda event bus · Kafka API · :9092 internal / :19092 external"]
+    direction TB
+    T1[["order-requests<br/>3 partitions · key userId"]]
+    T2[["order-accepted · 3 partitions<br/>TickerPartitioner: P0 AAPL MSFT<br/>P1 GOOGL NVDA · P2 TSLA AMD"]]
+    T3[["order-rejected<br/>3 partitions · key userId"]]
+    T4[["execution-events · 3 partitions<br/>TradeExecuted · OrderCancelled<br/>tradeId = partition-offset-seq"]]
+    T5[["enforcement-events<br/>1 partition · key targetId"]]
+  end
+
+  %% ======================= MATCHING =======================
+  subgraph MATCH["Matching cluster · group matching-engine-cluster · cooperative rebalancing · 10 s failure detection"]
+    direction TB
+    subgraph N3A["Node-3A · matching-engine-service · :8084"]
+      MNP["MatchingNodePipeline<br/>@KafkaListener → put() → bounded BlockingQueue per ticker<br/>worker thread take() → OrderBook<br/>ack offset only after executions are delivered"]
+      OB["OrderBook per ticker<br/>PriorityQueue bids / asks · price-time priority<br/>ReentrantLock · maker price · ignores duplicate orderIds"]
+      PRT["PartitionRebuildTracker<br/>REBUILD: replay from offset 0 without emitting<br/>LIVE: from committed offset"]
+      THR["TickerHaltRegistry<br/>HALT_TICKER → cancel new orders · RESUME_TICKER"]
+    end
+    N3B["Node-3B · :8085<br/>same service"]
+    N3C["Node-3C · :8086<br/>same service"]
+  end
+
+  %% ======================= READ REPLICAS =======================
+  subgraph REPLICAS["Event-sourced read replicas · rebuilt from the bus on every start"]
+    direction TB
+    subgraph N4["Node-4 · market-data-service · :8087"]
+      MDS["MarketDataReplicaService<br/>one consumer thread for all topics<br/>tracks resting orders → exact best bid / ask<br/>last price · volume · active orders"]
+      H4[("H2 in-memory<br/>market_quotes · resting_orders")]
+    end
+    subgraph N5["Node-5 · surveillance-risk-service · :8088"]
+      SDS["SurveillanceDetectorService<br/>spoofing: cancel / fill ratio (halt cancels ignored)<br/>wash rings: repeated pair trades<br/>flooding: orders/s by event time"]
+      SCTL["SurveillanceController<br/>/api/surveillance/alerts · spoofing<br/>wash-rings · velocity"]
+      H5[("H2 in-memory<br/>trader_risk_metrics · wash_trade_rings")]
+    end
+  end
+
+  %% ======================= SECOPS / AI =======================
+  subgraph SECOPS["SecOps & AI governance plane"]
+    direction TB
+    subgraph N8["Node-8 · autonomous-secops-agent · :8091"]
+      AUD["SecOpsAuditService<br/>@Scheduled every 60 s · POST /api/agent/audit<br/>AGENT_MODE = llm (default) | rules"]
+      LTA["LlmToolAgent<br/>the model chooses which MCP tools to call<br/>guardrails: evidence-only targets · action fits target<br/>policy thresholds · no duplicates · max 8 steps"]
+      OCC["OllamaChatClient<br/>/api/chat with tool definitions"]
+      LJ["LlmJustifier<br/>/api/generate (rules mode)"]
+      MCC["McpClient<br/>JSON-RPC 2.0 · Streamable HTTP"]
+    end
+    OLL["Ollama · :11434<br/>qwen3:8b · 5.2 GB · tools + thinking<br/>100 % on RTX 4070 GPU · no API key"]
+    subgraph N7["Node-7 · aegis-mcp-server · :8090"]
+      MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>protocol 2025-06-18 · Origin check"]
+      MTR["McpToolRegistry<br/>get_spoofing_suspects · get_wash_trade_rings<br/>get_order_velocity_anomalies (read-only)<br/>propose_enforcement (PENDING only)"]
+    end
+    subgraph N6["Node-6 · enforcement-governance-service · :8089"]
+      EC["EnforcementController<br/>GET · POST /proposals · POST /proposals/{id}/approve<br/>dedupe · APPROVED only after the broker confirmed<br/>UNFREEZE / UNTHROTTLE / RESUME mark the sanction LIFTED"]
+      H6[("H2 in-memory<br/>enforcement_proposals")]
+    end
+  end
+
+  %% ======================= SHARED / OPS =======================
+  LIB["common-events · shared jar used by every service<br/>MessageEnvelope#lt;T#gt; = header · properties · body<br/>OrderPayload · ExecutionPayload · EnforcementPayload<br/>Topics · TickerPartitioner"]
+  OPS["Build & run<br/>setup.bat · start.bat · start-node.bat · kill-node.bat · stop.bat<br/>docker-compose.yml (infra) · docker-compose.full.yml (13 nodes + 3 brokers)<br/>Dockerfile.service · nginx.docker.conf"]
+
+  %% ======================= FLOWS =======================
+  BROWSER --> UI
+  HUMAN --> UI
+  UI -->|"same-origin fetch"| DASH
+  UI -->|"same-origin fetch"| SIM
+  DASH --> GWC
+  SIM --> GWC
+  GWC -->|"HTTP via gateway"| NGX
+  GWC -->|"POST /api/agent/audit"| AUD
+  CURL -->|"HTTP"| NGX
+  EXTMCP -->|"MCP JSON-RPC"| MSC
+
+  NGX -->|"/api/orders"| ING
+  NGX -->|"/api/orders"| N1B
+  NGX -->|"/api/accounts"| ACC
+  NGX -->|"/api/market/quotes"| MDS
+  NGX -->|"/api/surveillance"| SCTL
+  NGX -->|"/proposals"| EC
+
+  ING --> ENF
+  REPLAY --> ENF
+  ING -->|"produce OrderRequested"| T1
+  N1B -->|"produce"| T1
+  T5 -->|"consume · replay"| REPLAY
+  T5 -.->|"consume"| N1B
+
+  T1 -->|"consume · wallet-ssot-group"| WLS
+  ACC --> PG
+  WLS -->|"JDBC"| PG
+  WLS -->|"outbox row"| PG
+  RELAY -->|"read outbox"| PG
+  RELAY -->|"produce OrderAccepted"| T2
+  RELAY -->|"produce OrderRejected"| T3
+
+  T2 -->|"consume · owned partitions"| MNP
+  T2 -.-> N3B
+  T2 -.-> N3C
+  MNP --> OB
+  PRT -.-> MNP
+  THR -.-> MNP
+  T5 -->|"consume"| THR
+  MNP -->|"produce executions"| T4
+  N3B -.-> T4
+  N3C -.-> T4
+  T4 -->|"settle · dedupe tradeId"| WLS
+
+  T2 -->|"consume"| MDS
+  T4 -->|"consume"| MDS
+  MDS --> H4
+  T1 -->|"consume"| SDS
+  T3 -->|"consume"| SDS
+  T4 -->|"consume"| SDS
+  T5 -.->|"consume"| SDS
+  SDS --> H5
+  SCTL --> H5
+
+  AUD --> LTA
+  AUD --> LJ
+  LTA --> OCC
+  LTA --> MCC
+  OCC -->|"HTTP /api/chat"| OLL
+  LJ -->|"HTTP /api/generate"| OLL
+  MCC -->|"MCP · POST /mcp"| MSC
+  MSC --> MTR
+  MTR -->|"HTTP GET"| SCTL
+  MTR -->|"POST /proposals"| EC
+  EC --> H6
+  EC -->|"produce on approval"| T5
+
+  %% ======================= STYLES =======================
+  classDef client fill:#e8eefc,stroke:#5b7bd5,color:#111
+  classDef gateway fill:#1f6feb,stroke:#0b3d91,color:#fff
+  classDef edge fill:#2b8a3e,stroke:#1b5e20,color:#fff
+  classDef ledger fill:#b02a37,stroke:#6d1a22,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  classDef matching fill:#e8590c,stroke:#8a3305,color:#fff
+  classDef replica fill:#6741d9,stroke:#3b2585,color:#fff
+  classDef secops fill:#0c8599,stroke:#06505c,color:#fff
+  classDef ai fill:#f59f00,stroke:#8a5a00,color:#111
+  classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
+  classDef shared fill:#f1f3f5,stroke:#868e96,color:#111
+
+  class BROWSER,CURL,EXTMCP,HUMAN client
+  class UI,DASH,SIM,GWC,NGX gateway
+  class ING,ENF,REPLAY,N1B edge
+  class ACC,WLS,RELAY ledger
+  class T1,T2,T3,T4,T5 bus
+  class MNP,OB,PRT,THR,N3B,N3C matching
+  class MDS,SDS,SCTL replica
+  class AUD,LTA,OCC,LJ,MCC,MSC,MTR,EC secops
+  class OLL ai
+  class PG,H4,H5,H6 store
+  class LIB,OPS shared
