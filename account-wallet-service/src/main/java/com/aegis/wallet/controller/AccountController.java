@@ -6,6 +6,7 @@ import com.aegis.wallet.repo.ShareHoldingRepository;
 import com.aegis.wallet.repo.TraderAccountRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -33,12 +34,26 @@ public class AccountController {
     }
 
     @GetMapping("/me")
-    public ResponseEntity<Map<String, Object>> getMyAccount(@RequestParam(defaultValue = "trader-1") String userId) {
-        TraderAccount account = accountRepo.findById(userId).orElseThrow();
-        List<ShareHolding> holdings = holdingRepo.findByUserId(userId);
-        return ResponseEntity.ok(Map.of(
-                "account", account,
-                "holdings", holdings
-        ));
+    public ResponseEntity<?> getMyAccount(@RequestParam(defaultValue = "trader-1") String userId) {
+        return accountRepo.findById(userId)
+                .<ResponseEntity<?>>map(account -> ResponseEntity.ok(Map.of(
+                        "account", account,
+                        "holdings", holdingRepo.findByUserId(userId))))
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Unknown account: " + userId)));
+    }
+
+    /** Adds cash under a row lock, so it can't race with reservations or settlements. */
+    @PostMapping("/{userId}/deposit")
+    @Transactional
+    public ResponseEntity<?> deposit(@PathVariable String userId, @RequestParam BigDecimal amount) {
+        if (amount == null || amount.signum() <= 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "amount must be positive"));
+        }
+        return accountRepo.findLockedByUserId(userId)
+                .<ResponseEntity<?>>map(account -> {
+                    account.setAvailableCash(account.getAvailableCash().add(amount));
+                    return ResponseEntity.ok(accountRepo.save(account));
+                })
+                .orElseGet(() -> ResponseEntity.status(404).body(Map.of("error", "Unknown account: " + userId)));
     }
 }
