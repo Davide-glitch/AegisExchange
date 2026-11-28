@@ -76,6 +76,9 @@ public class SurveillanceDetectorService {
         ExecutionPayload exec = objectMapper.convertValue(rawEnvelope.getBody(), ExecutionPayload.class);
 
         if ("OrderCancelled".equals(exec.executionType())) {
+            if (exec.tradeId() != null && exec.tradeId().endsWith("-halt")) {
+                return; // cancelled by a ticker halt, not by the trader
+            }
             TraderRiskMetrics m = getOrCreate(exec.cancelledUserId(), exec.ticker());
             m.setTotalCancelled(m.getTotalCancelled() + 1);
             recalculateRatio(m);
