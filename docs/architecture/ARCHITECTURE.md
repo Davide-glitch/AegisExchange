@@ -930,48 +930,23 @@ flowchart LR
 Why Node-1B and Node-3C go on A: killing or unplugging a laptop then shows **gateway failover and
 matching-partition failover between two physical machines**, not just between two processes.
 
-### How to start it (works with today's scripts)
+### How to start it
 
-Both laptops need the repository, JDK 21 and `setup.bat` run once. Device B also needs Docker
-Desktop. Use a phone hotspot and note both IPs with `ipconfig`. The examples use A = `192.168.43.10`
-and B = `192.168.43.20`.
+One script per laptop. Full step-by-step guide: [`../TWO_LAPTOPS.md`](../TWO_LAPTOPS.md).
 
-**Device B** (start it first):
+1. Both laptops: `git pull`, then `setup.bat` (Device A: say yes to `qwen3:8b`).
+2. Same phone hotspot; note both IPs with `ipconfig`.
+3. **Device B first:** `start-device-B.bat`. Starts Docker (Redpanda advertised on B's IP,
+   PostgreSQL, the gateway with a config generated from
+   [`nginx.2devices.template.conf`](../../nginx/nginx.2devices.template.conf) that routes to A's IP),
+   then Node-2, 1A, 3A, 3B, 4 and 9.
+4. **Then Device A:** `start-device-A.bat`. Checks Ollama and `qwen3:8b`, waits for B's event bus,
+   then starts Node-5, 6, 7, 8, 1B and 3C with `KAFKA_SERVERS=<B>:19092`.
+5. Dashboard at `http://<Device B IP>:8092`. `check-cluster.bat` shows all 13 nodes from either laptop.
 
-```bat
-:: 1. In nginx\nginx.conf change these upstreams from host.docker.internal to Device A's IP:
-::      server 192.168.43.10:8082 ... (ingestion_cluster, second line)
-::      /api/surveillance -> http://192.168.43.10:8088
-::      /proposals        -> http://192.168.43.10:8089
-set KAFKA_ADVERTISED_HOST=192.168.43.20
-docker compose up -d
-start-node.bat node-2
-start-node.bat node-1a
-start-node.bat node-3a
-start-node.bat node-3b
-start-node.bat node-4
-set AGENT_URL=http://192.168.43.10:8091
-start-node.bat node-9
-```
-
-**Device A:**
-
-```bat
-ollama pull qwen3:8b
-set KAFKA_SERVERS=192.168.43.20:19092
-start-node.bat node-5
-start-node.bat node-6
-start-node.bat node-7
-start-node.bat node-8
-start-node.bat node-1b
-start-node.bat node-3c
-```
-
-Open the dashboard at `http://192.168.43.20:8092` from either laptop. Do **not** run `start.bat` in
-this setup, because it starts all 12 nodes on one machine.
-
-**Firewall:** allow Java and Docker on **private** networks when Windows asks. Inbound ports:
-A → 8082, 8086, 8088, 8089, 8091 · B → 19092, 8080, 8092.
+Both scripts ask for the two IPs on the first run and keep them in `devices.env` (not committed).
+They also open the needed inbound ports once, local network only (one admin prompt):
+A → 8082, 8086, 8088–8091 · B → 8080, 8081, 8083–8085, 8087, 8092, 19092.
 
 ---
 
@@ -1076,14 +1051,12 @@ timestamp set by the ingestion node.
 
 ---
 
-## 10. What still has to be built for multi-device
+## 10. Multi-device tooling
 
-Today's scripts already handle the above through environment variables. To make it one command per
-laptop, the next steps are:
-
-1. `start-device.bat A|B|C`: starts exactly that device's nodes with the right `KAFKA_SERVERS`,
-   `GATEWAY_URL` and `AGENT_URL`, reading the IPs from one `devices.env` file.
-2. A generated `nginx.conf`: fill the upstream IPs from `devices.env` instead of hand-editing.
-3. `open-firewall.ps1`: creates the inbound rules for the device's ports (run once as admin).
-4. `check-cluster.bat`: pings every node on every device and prints a green/red table.
-5. Phase 2 for 3 devices: a second Redpanda broker on Device C and topics with replication factor 2.
+| Done | |
+|---|---|
+| ✅ | `start-device-A.bat` / `start-device-B.bat` (logic in [`scripts/aegis-device.ps1`](../../scripts/aegis-device.ps1)): right nodes and environment per laptop, IPs in `devices.env` |
+| ✅ | Gateway config generated from a template with Device A's IP |
+| ✅ | Inbound firewall rule per device (local subnet only), created on first run |
+| ✅ | `check-cluster.bat`: green/red table of all 13 nodes on both laptops |
+| Next | 3 devices: a Device C role (Node-1B, 3B, 9) and a second Redpanda broker with replication factor 2 |
