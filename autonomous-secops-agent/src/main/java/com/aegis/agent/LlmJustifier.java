@@ -31,12 +31,14 @@ public class LlmJustifier {
     private final String apiUrl;
     private final String model;
     private final boolean think;
+    private final String keepAlive;
 
     public LlmJustifier(@Value("${llm.enabled:true}") boolean enabled,
                         @Value("${llm.base-url:http://localhost:11434}") String baseUrl,
                         @Value("${llm.model:qwen3:8b}") String model,
                         @Value("${llm.think:false}") boolean think,
-                        @Value("${llm.timeout-seconds:120}") int timeoutSeconds) {
+                        @Value("${llm.timeout-seconds:120}") int timeoutSeconds,
+                        @Value("${llm.keep-alive:30s}") String keepAlive) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
@@ -49,6 +51,7 @@ public class LlmJustifier {
         this.apiUrl = baseUrl + "/api/generate";
         this.model = model;
         this.think = think;
+        this.keepAlive = keepAlive;
     }
 
     public String justify(String evidence, String action) {
@@ -69,6 +72,7 @@ public class LlmJustifier {
                             "prompt", prompt,
                             "stream", false,
                             "think", think,
+                            "keep_alive", keepAlive,
                             "options", Map.of("temperature", 0.2)))
                     .retrieve()
                     .body(JsonNode.class);
