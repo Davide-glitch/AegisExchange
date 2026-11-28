@@ -28,7 +28,13 @@ import java.util.concurrent.TimeUnit;
 @RequiredArgsConstructor
 public class EnforcementController {
 
-    public static final Set<String> ACTION_TYPES = Set.of("FREEZE_ACCOUNT", "THROTTLE_TRADER", "HALT_TICKER");
+    public static final Map<String, String> REVERSAL_OF = Map.of(
+            "UNFREEZE_ACCOUNT", "FREEZE_ACCOUNT",
+            "UNTHROTTLE_TRADER", "THROTTLE_TRADER",
+            "RESUME_TICKER", "HALT_TICKER");
+    public static final Set<String> ACTION_TYPES = Set.of(
+            "FREEZE_ACCOUNT", "THROTTLE_TRADER", "HALT_TICKER",
+            "UNFREEZE_ACCOUNT", "UNTHROTTLE_TRADER", "RESUME_TICKER");
 
     public record ProposalRequest(String targetId, String actionType, String reason) {}
 
@@ -54,12 +60,17 @@ public class EnforcementController {
         if (!ACTION_TYPES.contains(actionType)) {
             return ResponseEntity.badRequest().body(Map.of("error", "actionType must be one of " + ACTION_TYPES));
         }
-        String targetId = "HALT_TICKER".equals(actionType) ? req.targetId().trim().toUpperCase() : req.targetId().trim();
+        String targetId = actionType.endsWith("_TICKER") ? req.targetId().trim().toUpperCase() : req.targetId().trim();
 
         Optional<ProposalEntity> existing =
                 proposalRepo.findFirstByTargetIdAndActionTypeOrderByCreatedAtDesc(targetId, actionType);
         if (existing.isPresent()) {
-            return ResponseEntity.ok(existing.get());
+            String status = existing.get().getStatus();
+            boolean sanctionInEffect = "APPROVED".equals(status) && !REVERSAL_OF.containsKey(actionType);
+            if ("PENDING".equals(status) || sanctionInEffect) {
+                return ResponseEntity.ok(existing.get());
+            }
+            // LIFTED sanctions and already-applied lifts can be proposed again
         }
 
         ProposalEntity entity = new ProposalEntity(
@@ -121,6 +132,12 @@ public class EnforcementController {
 
         proposal.setStatus("APPROVED");
         proposal.setApprovedAt(Instant.now());
+        String liftedSanction = REVERSAL_OF.get(proposal.getActionType());
+        if (liftedSanction != null) {
+            proposalRepo.findFirstByTargetIdAndActionTypeOrderByCreatedAtDesc(proposal.getTargetId(), liftedSanction)
+                    .filter(s -> "APPROVED".equals(s.getStatus()))
+                    .ifPresent(s -> { s.setStatus("LIFTED"); proposalRepo.save(s); });
+        }
         log.warn("Proposal {} APPROVED: {} on {} published to {}",
                 id, proposal.getActionType(), proposal.getTargetId(), Topics.ENFORCEMENT_EVENTS);
         return ResponseEntity.ok(proposalRepo.save(proposal));
