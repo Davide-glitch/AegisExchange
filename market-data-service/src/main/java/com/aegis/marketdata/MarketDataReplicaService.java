@@ -18,65 +18,81 @@ import java.util.List;
 public class MarketDataReplicaService {
 
     private final QuoteRepository quoteRepo;
+    private final RestingOrderRepository orderRepo;
     private final ObjectMapper objectMapper;
 
-    /**
-     * One listener (one consumer thread) for both topics on purpose. With a listener per topic,
-     * two threads read-modify-write the same ticker row concurrently and overwrite each other's
-     * updates (e.g. a trade's volume vanishes while an order for the same ticker is applied).
-     */
+    /** One listener (one thread) for both topics: no concurrent updates to the same rows. */
     @KafkaListener(topics = {Topics.ORDER_ACCEPTED, Topics.EXECUTION_EVENTS})
     @Transactional
     public void onEvent(MessageEnvelope<?> rawEnvelope, @Header(KafkaHeaders.RECEIVED_TOPIC) String topic) {
         if (Topics.ORDER_ACCEPTED.equals(topic)) {
-            onOrderAccepted(rawEnvelope);
+            onOrderAccepted(objectMapper.convertValue(rawEnvelope.getBody(), OrderPayload.class));
         } else {
-            onExecutionEvent(rawEnvelope);
+            onExecution(objectMapper.convertValue(rawEnvelope.getBody(), ExecutionPayload.class));
         }
     }
 
-    private void onOrderAccepted(MessageEnvelope<?> rawEnvelope) {
-        OrderPayload order = objectMapper.convertValue(rawEnvelope.getBody(), OrderPayload.class);
-        if (!"NEW".equalsIgnoreCase(order.orderType())) return;
+    private void onOrderAccepted(OrderPayload order) {
+        if (!order.isNew()) return; // cancellations arrive as OrderCancelled executions
+        RestingOrderEntity row = orderRepo.findById(order.orderId())
+                .orElse(new RestingOrderEntity(order.orderId(), order.ticker(), null, null, 0, false));
+        if (row.getSide() != null) return; // duplicate delivery, already applied
+        row.setSide(order.side().toUpperCase());
+        row.setPrice(order.price());
+        row.setRemainingQty(row.getRemainingQty() + order.quantity());
+        saveOrDelete(row);
+        refreshQuote(order.ticker(), null, 0);
+    }
 
-        QuoteEntity quote = quoteRepo.findById(order.ticker())
-                .orElse(new QuoteEntity(order.ticker(), order.price(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0, Instant.now()));
+    private void onExecution(ExecutionPayload exec) {
+        if (exec.isTrade()) {
+            applyFill(exec.buyOrderId(), exec.ticker(), exec.quantity());
+            applyFill(exec.sellOrderId(), exec.ticker(), exec.quantity());
+            refreshQuote(exec.ticker(), exec.price(), exec.quantity());
+        } else if (exec.isCancel()) {
+            RestingOrderEntity row = orderRepo.findById(exec.cancelledOrderId())
+                    .orElse(new RestingOrderEntity(exec.cancelledOrderId(), exec.ticker(), null, null, 0, false));
+            row.setCancelled(true);
+            saveOrDelete(row);
+            refreshQuote(exec.ticker(), null, 0);
+        }
+    }
 
-        if ("BUY".equalsIgnoreCase(order.side())) {
-            if (quote.getBestBid().compareTo(BigDecimal.ZERO) == 0 || order.price().compareTo(quote.getBestBid()) > 0) {
-                quote.setBestBid(order.price());
-            }
+    private void applyFill(String orderId, String ticker, int qty) {
+        if (orderId == null) return;
+        RestingOrderEntity row = orderRepo.findById(orderId)
+                .orElse(new RestingOrderEntity(orderId, ticker, null, null, 0, false));
+        row.setRemainingQty(row.getRemainingQty() - qty);
+        saveOrDelete(row);
+    }
+
+    /** Deletes the row once the order is known and gone; keeps it while events are still missing. */
+    private void saveOrDelete(RestingOrderEntity row) {
+        boolean orderKnown = row.getSide() != null;
+        if (orderKnown && (row.isCancelled() || row.getRemainingQty() <= 0)) {
+            orderRepo.delete(row);
         } else {
-            if (quote.getBestAsk().compareTo(BigDecimal.ZERO) == 0 || order.price().compareTo(quote.getBestAsk()) < 0) {
-                quote.setBestAsk(order.price());
-            }
+            orderRepo.save(row);
         }
-        updateSpread(quote);
-        quote.setActiveOrdersCount(quote.getActiveOrdersCount() + 1);
-        quote.setUpdatedAt(Instant.now());
-        quoteRepo.save(quote);
     }
 
-    private void onExecutionEvent(MessageEnvelope<?> rawEnvelope) {
-        ExecutionPayload exec = objectMapper.convertValue(rawEnvelope.getBody(), ExecutionPayload.class);
-        QuoteEntity quote = quoteRepo.findById(exec.ticker())
-                .orElse(new QuoteEntity(exec.ticker(), exec.price(), BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0, Instant.now()));
-
-        if ("TradeExecuted".equals(exec.executionType())) {
-            quote.setLastPrice(exec.price());
-            quote.setCumulativeVolume(quote.getCumulativeVolume() + exec.quantity());
-            quote.setActiveOrdersCount(Math.max(0, quote.getActiveOrdersCount() - 1));
-        } else if ("OrderCancelled".equals(exec.executionType())) {
-            quote.setActiveOrdersCount(Math.max(0, quote.getActiveOrdersCount() - 1));
+    private void refreshQuote(String ticker, BigDecimal tradePrice, int tradeQty) {
+        QuoteEntity q = quoteRepo.findById(ticker).orElse(new QuoteEntity(ticker, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, 0L, 0, Instant.now()));
+        if (tradePrice != null) {
+            q.setLastPrice(tradePrice);
+            q.setCumulativeVolume(q.getCumulativeVolume() + tradeQty);
         }
-        quote.setUpdatedAt(Instant.now());
-        quoteRepo.save(quote);
-    }
-
-    private void updateSpread(QuoteEntity quote) {
-        if (quote.getBestBid().compareTo(BigDecimal.ZERO) > 0 && quote.getBestAsk().compareTo(BigDecimal.ZERO) > 0) {
-            quote.setSpread(quote.getBestAsk().subtract(quote.getBestBid()).abs());
-        }
+        BigDecimal bid = orderRepo.findTopByTickerAndSideAndRemainingQtyGreaterThanAndCancelledFalseOrderByPriceDesc(ticker, "BUY", 0)
+                .map(RestingOrderEntity::getPrice).orElse(BigDecimal.ZERO);
+        BigDecimal ask = orderRepo.findTopByTickerAndSideAndRemainingQtyGreaterThanAndCancelledFalseOrderByPriceAsc(ticker, "SELL", 0)
+                .map(RestingOrderEntity::getPrice).orElse(BigDecimal.ZERO);
+        q.setBestBid(bid);
+        q.setBestAsk(ask);
+        q.setSpread(bid.signum() > 0 && ask.signum() > 0 ? ask.subtract(bid) : BigDecimal.ZERO);
+        q.setActiveOrdersCount((int) orderRepo.countByTickerAndRemainingQtyGreaterThanAndCancelledFalse(ticker, 0));
+        q.setUpdatedAt(Instant.now());
+        quoteRepo.save(q);
     }
 
     public List<QuoteEntity> getAllQuotes() {
