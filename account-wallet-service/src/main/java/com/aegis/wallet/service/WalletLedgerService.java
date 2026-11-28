@@ -27,7 +27,7 @@ public class WalletLedgerService {
     private final ShareHoldingRepository holdingRepo;
     private final WalletOrderRepository orderRepo;
     private final SettledTradeRepository settledRepo;
-    private final KafkaTemplate<String, Object> kafkaTemplate;
+    private final OutboxRepository outboxRepo;
     private final ObjectMapper objectMapper;
 
     @PostConstruct
@@ -246,28 +246,12 @@ public class WalletLedgerService {
         publishAfterCommit(Topics.ORDER_REJECTED, null, order.userId(), env);
     }
 
-    /**
-     * Defers the send until the surrounding database transaction has committed. Sending earlier
-     * lets the matching engine (and then settlement) see an order whose reservation and
-     * wallet_orders row are not visible yet, and publishes events for transactions that roll back.
-     * Trade-off: a crash between commit and send loses the message (a transactional outbox would close that gap).
-     *
-     * @param partition explicit partition, or null to partition by key
-     */
+    /** Writes the event in the same DB transaction; OutboxRelay publishes it after commit. */
     private void publishAfterCommit(String topic, Integer partition, String key, Object value) {
-        if (!TransactionSynchronizationManager.isSynchronizationActive()) {
-            kafkaTemplate.send(topic, partition, key, value);
-            return;
+        try {
+            outboxRepo.save(new OutboxEvent(topic, partition, key, objectMapper.writeValueAsString(value)));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("Cannot serialize outbox event", e);
         }
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-            @Override
-            public void afterCommit() {
-                kafkaTemplate.send(topic, partition, key, value).whenComplete((result, ex) -> {
-                    if (ex != null) {
-                        log.error("Failed to publish to {} with key {} after commit", topic, key, ex);
-                    }
-                });
-            }
-        });
     }
 }
