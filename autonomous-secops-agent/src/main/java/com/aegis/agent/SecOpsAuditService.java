@@ -81,6 +81,12 @@ public class SecOpsAuditService {
         runAudit("scheduled");
     }
 
+    /** Governance deduplicates anyway; forgetting lets a lifted sanction be proposed again. */
+    @Scheduled(fixedDelayString = "${agent.forget-proposals-ms:600000}")
+    public void forgetProposals() {
+        proposedKeys.clear();
+    }
+
     public AuditReport runAudit(String trigger) {
         Instant startedAt = Instant.now();
         if (!running.compareAndSet(false, true)) {
