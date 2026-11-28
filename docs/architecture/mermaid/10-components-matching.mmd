@@ -1,0 +1,33 @@
+flowchart TB
+  T2[["order-accepted<br/>P0 AAPL MSFT · P1 GOOGL NVDA · P2 TSLA AMD"]]
+  T5[["enforcement-events"]]
+  T4[["execution-events"]]
+
+  subgraph N3["Node-3A / 3B / 3C · matching-engine-service · same code on each node"]
+    direction TB
+    LIS["@KafkaListener onOrderAccepted<br/>producer thread · put()"]
+    Q["BlockingQueue per ticker<br/>bounded 2000 · put() blocks<br/>= back-pressure"]
+    W["Worker thread per ticker<br/>take() · drop stale tasks<br/>clear book on new generation"]
+    OB["OrderBook<br/>PriorityQueue bids / asks<br/>price-time priority · ReentrantLock<br/>trade at maker price"]
+    PUB["publishUntilDelivered<br/>retry with backoff"]
+    ACK["Acknowledgment<br/>async acks · commit = processed"]
+    PRT["PartitionRebuildTracker<br/>assigned → REBUILD from offset 0<br/>revoked → generation++"]
+    THR["TickerHaltRegistry<br/>HALT_TICKER → OrderCancelled"]
+  end
+
+  T2 -->|"owned partitions"| LIS
+  LIS --> Q
+  Q --> W
+  W --> OB
+  OB -->|"executions"| PUB
+  PUB -->|"tradeId partition-offset-seq"| T4
+  W --> ACK
+  PRT -.->|"rebuild / live"| LIS
+  PRT -.->|"generation"| W
+  T5 -->|"replay"| THR
+  THR -.-> W
+
+  classDef matching fill:#e8590c,stroke:#8a3305,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  class LIS,Q,W,OB,PUB,ACK,PRT,THR matching
+  class T2,T4,T5 bus

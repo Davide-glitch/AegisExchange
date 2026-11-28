@@ -1,0 +1,61 @@
+flowchart TB
+  subgraph N9["Node-9 · aegis-client-suite · :8092"]
+    direction TB
+    UI["static/index.html<br/>simulator · order form · wallet<br/>quotes · alerts · proposals"]
+    DASH["DashboardController<br/>/dashboard/* same-origin proxy<br/>sanctions/lift"]
+    SIM["BotSimulatorController<br/>/simulator/* normal · spoofing<br/>wash ring · flood · order"]
+    GWC["GatewayClient<br/>4xx/5xx returned as data"]
+  end
+
+  NGX["Node-0 · Nginx · :8080<br/>/api/orders → 1A, 1B round-robin<br/>max_fails=1 · proxy_next_upstream"]
+
+  subgraph N1["Node-1A / 1B · order-ingestion-service · :8081 / :8082"]
+    direction TB
+    ING["OrderIngestionController<br/>POST /api/orders · DELETE /api/orders/{id}<br/>400 · 403 frozen · 503 halted · 429 rate"]
+    ENF["EnforcementCacheService<br/>frozen · throttled · halted sets<br/>50 orders/s (2 if throttled)"]
+    REPLAY["EnforcementReplayTracker<br/>replay from offset 0<br/>503 until loaded"]
+  end
+
+  subgraph N2["Node-2 · account-wallet-service · :8083"]
+    direction TB
+    ACC["AccountController<br/>POST /api/accounts · GET /api/accounts/me<br/>POST /api/accounts/{id}/deposit"]
+    WLS["WalletLedgerService<br/>SELECT … FOR UPDATE · reserve<br/>settle · refund price improvement<br/>release on cancel · dedupe ids<br/>writes events to the outbox (same tx)"]
+    RELAY["OutboxRelay<br/>every 100 ms · in order<br/>at-least-once"]
+    PG[("PostgreSQL 16<br/>trader_accounts · share_holdings<br/>wallet_orders · settled_trades<br/>outbox_events")]
+  end
+
+  T1[["order-requests"]]
+  T2[["order-accepted"]]
+  T3[["order-rejected"]]
+  T4[["execution-events"]]
+  T5[["enforcement-events"]]
+
+  UI --> DASH
+  UI --> SIM
+  DASH --> GWC
+  SIM --> GWC
+  GWC -->|"HTTP"| NGX
+  NGX -->|"/api/orders"| ING
+  NGX -->|"/api/accounts"| ACC
+  ING --> ENF
+  T5 -->|"replay"| REPLAY
+  REPLAY --> ENF
+  ING -->|"produce · key userId"| T1
+  T1 -->|"consume"| WLS
+  ACC --> PG
+  WLS -->|"JDBC"| PG
+  RELAY -->|"read outbox"| PG
+  RELAY -->|"produce · TickerPartitioner"| T2
+  RELAY -->|"produce"| T3
+  T4 -->|"settle"| WLS
+
+  classDef gateway fill:#1f6feb,stroke:#0b3d91,color:#fff
+  classDef edge fill:#2b8a3e,stroke:#1b5e20,color:#fff
+  classDef ledger fill:#b02a37,stroke:#6d1a22,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
+  class UI,DASH,SIM,GWC,NGX gateway
+  class ING,ENF,REPLAY edge
+  class ACC,WLS,RELAY ledger
+  class PG store
+  class T1,T2,T3,T4,T5 bus
