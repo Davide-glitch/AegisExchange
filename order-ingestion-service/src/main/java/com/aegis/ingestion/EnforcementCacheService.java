@@ -50,6 +50,9 @@ public class EnforcementCacheService {
                 case "FREEZE_ACCOUNT" -> frozenAccounts.add(payload.targetId());
                 case "THROTTLE_TRADER" -> throttledAccounts.add(payload.targetId());
                 case "HALT_TICKER" -> haltedTickers.add(payload.targetId().toUpperCase());
+                case "UNFREEZE_ACCOUNT" -> frozenAccounts.remove(payload.targetId());
+                case "UNTHROTTLE_TRADER" -> throttledAccounts.remove(payload.targetId());
+                case "RESUME_TICKER" -> haltedTickers.remove(payload.targetId().toUpperCase());
                 default -> log.warn("Unrecognized enforcement actionType: {}", payload.actionType());
             }
         } finally {
