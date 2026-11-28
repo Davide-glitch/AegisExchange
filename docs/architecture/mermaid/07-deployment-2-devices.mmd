@@ -1,0 +1,50 @@
+---
+config:
+  layout: elk
+---
+flowchart LR
+  subgraph DA["DEVICE A · your laptop · RTX 4070 8 GB · e.g. 192.168.43.10 · role: AI & SecOps + redundancy"]
+    direction TB
+    OLL["Ollama · :11434 · qwen3:8b on the GPU<br/>localhost only, no API key"]
+    A8["Node-8 · SecOps agent · :8091<br/>→ Ollama and MCP via localhost"]
+    A7["Node-7 · MCP server · :8090<br/>→ Node-5 / Node-6 via localhost"]
+    A6["Node-6 · Governance · :8089"]
+    A5["Node-5 · Surveillance · :8088"]
+    A1B["Node-1B · Ingestion · :8082<br/>gateway fails over across laptops"]
+    A3C["Node-3C · Matching · :8086<br/>matching cluster spans both laptops"]
+  end
+
+  subgraph DB["DEVICE B · friend's laptop · e.g. 192.168.43.20 · role: core exchange hub"]
+    direction TB
+    NG["Node-0 · Nginx gateway · :8080 · Docker"]
+    RP["Redpanda event bus · :19092 · Docker<br/>KAFKA_ADVERTISED_HOST=192.168.43.20"]
+    PG[("PostgreSQL · :5432 · Docker")]
+    B2["Node-2 · Wallet SSOT · :8083 → PostgreSQL"]
+    B1A["Node-1A · Ingestion · :8081"]
+    B3A["Node-3A · Matching · :8084"]
+    B3B["Node-3B · Matching · :8085"]
+    B4["Node-4 · Market data · :8087"]
+    B9["Node-9 · Dashboard · :8092<br/>open http://192.168.43.20:8092"]
+  end
+
+  A8 -->|"localhost"| OLL
+  A8 -->|"MCP localhost"| A7
+  B2 -->|"JDBC"| PG
+
+  A5 ==>|"Kafka :19092"| RP
+  A6 ==>|"Kafka :19092 · enforcement-events"| RP
+  A1B ==>|"Kafka :19092"| RP
+  A3C ==>|"Kafka :19092"| RP
+  NG ==>|"/api/orders → A:8082"| A1B
+  NG ==>|"/api/surveillance → A:8088"| A5
+  NG ==>|"/proposals → A:8089"| A6
+  B9 ==>|"audit button → A:8091"| A8
+
+  classDef devA fill:#fff4e6,stroke:#e8590c,color:#111
+  classDef devB fill:#e7f5ff,stroke:#1c7ed6,color:#111
+  classDef ai fill:#f59f00,stroke:#8a5a00,color:#111
+  classDef infra fill:#343a40,stroke:#111,color:#fff
+  class A8,A7,A6,A5,A1B,A3C devA
+  class B2,B1A,B3A,B3B,B4,B9 devB
+  class OLL ai
+  class NG,RP,PG infra
