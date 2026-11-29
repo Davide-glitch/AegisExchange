@@ -2,12 +2,14 @@ package com.aegis.ingestion;
 
 import com.aegis.events.MessageEnvelope;
 import com.aegis.events.OrderPayload;
+import com.aegis.events.TickerPartitioner;
 import com.aegis.events.Topics;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -25,13 +27,29 @@ public class OrderIngestionController {
     @Value("${node.id:node-1a}")
     private String nodeId;
 
+    /**
+     * Places an order for the signed-in trader. The userId is the token's subject; a body that
+     * names another trader is refused, so nobody can trade on someone else's account.
+     */
     @PostMapping
-    public ResponseEntity<Map<String, Object>> submitNewOrder(@RequestBody OrderPayload request) {
-        if (request.userId() == null || request.ticker() == null || request.side() == null
-                || request.price() == null || request.price().compareTo(BigDecimal.ZERO) <= 0
-                || request.quantity() <= 0) {
+    public ResponseEntity<Map<String, Object>> submitNewOrder(@RequestBody OrderPayload body, Authentication auth) {
+        String userId = auth.getName();
+        if (body.userId() != null && !body.userId().isBlank() && !body.userId().equals(userId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: " + userId + " may not place orders for " + body.userId()));
+        }
+        if (body.ticker() == null || body.side() == null
+                || !("BUY".equalsIgnoreCase(body.side()) || "SELL".equalsIgnoreCase(body.side()))
+                || body.price() == null || body.price().compareTo(BigDecimal.ZERO) <= 0
+                || body.quantity() <= 0) {
             return ResponseEntity.badRequest().body(Map.of("error", "Invalid order payload syntax"));
         }
+        if (!TickerPartitioner.LISTED_TICKERS.contains(body.ticker().toUpperCase())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Unknown ticker " + body.ticker()
+                    + "; listed: " + TickerPartitioner.LISTED_TICKERS));
+        }
+        OrderPayload request = new OrderPayload(null, userId, body.ticker(), body.side(), "NEW",
+                body.price(), body.quantity(), null);
 
         if (!enforcementCache.isReady()) {
             // 503 makes the Nginx gateway retry the other ingestion node (proxy_next_upstream)
@@ -85,11 +103,18 @@ public class OrderIngestionController {
         ));
     }
 
+    /** Cancels one of the signed-in trader's orders (the wallet checks that the order is theirs). */
     @DeleteMapping("/{orderId}")
     public ResponseEntity<Map<String, Object>> cancelOrder(
             @PathVariable String orderId,
-            @RequestParam String userId,
-            @RequestParam String ticker) {
+            @RequestParam(required = false) String userId,
+            @RequestParam String ticker,
+            Authentication auth) {
+        if (userId != null && !userId.isBlank() && !userId.equals(auth.getName())) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("error", "Forbidden: " + auth.getName() + " may not cancel orders of " + userId));
+        }
+        userId = auth.getName();
 
         OrderPayload cancelPayload = new OrderPayload(
                 orderId,

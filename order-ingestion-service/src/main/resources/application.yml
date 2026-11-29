@@ -19,3 +19,8 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "com.aegis.events"
+
+aegis:
+  security:
+    # Node-2, the token issuer: its public keys verify every request
+    auth-url: ${AUTH_URL:http://localhost:8083}
