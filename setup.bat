@@ -1,9 +1,10 @@
 @echo off
 rem ===========================================================================
-rem  AegisExchange - one-time setup
+rem  AegisExchange - setup, the same on every laptop (solo, 2 or 3 laptops)
 rem  Checks prerequisites, builds all modules into executable jars, pulls the
-rem  Docker images, and optionally downloads the Ollama model for the AI agent.
-rem  Run again after every code change (it rebuilds the jars).
+rem  Docker images when Docker runs, and optionally downloads the Ollama model.
+rem  Run again after every code change or git pull (it rebuilds the jars).
+rem  Then start this laptop with start-solo.bat or start-device-A/B/C.bat.
 rem ===========================================================================
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
@@ -44,22 +45,33 @@ if errorlevel 1 (echo ERROR: Maven build failed. & goto :fail)
 echo Build OK - executable jars are in each module's target\ folder
 
 echo.
-echo === [4/5] Checking Docker and pulling images ===
-where docker >nul 2>nul || (echo ERROR: Docker not found. Install Docker Desktop. & goto :fail)
-docker info >nul 2>nul || (echo ERROR: Docker is installed but not running. Start Docker Desktop and re-run. & goto :fail)
+echo === [4/5] Docker - needed by start-solo.bat and start-device-B.bat only ===
+where docker >nul 2>nul
+if errorlevel 1 (
+    echo Docker not found. Fine on Device A and Device C.
+    echo For start-solo.bat or start-device-B.bat install Docker Desktop.
+    goto :docker_done
+)
+docker info >nul 2>nul
+if errorlevel 1 (
+    echo Docker is installed but not running. Fine on Device A and Device C.
+    echo For start-solo.bat or start-device-B.bat start Docker Desktop: the images download on the first start.
+    goto :docker_done
+)
 docker compose pull
-if errorlevel 1 (echo ERROR: docker compose pull failed. & goto :fail)
+if errorlevel 1 echo NOTE: docker compose pull failed. The images download on the first start instead.
+:docker_done
 
 echo.
-echo === [5/5] AI agent model (optional) ===
+echo === [5/5] AI model - needed on the laptop that runs the AI: solo or Device A ===
 where ollama >nul 2>nul
 if errorlevel 1 (
-    echo Ollama not found - the SecOps agent will run in rules mode.
-    echo Install Ollama from https://ollama.com to get AI-written justifications.
+    echo Ollama not found. Fine on Device B and Device C.
+    echo On the AI laptop install it from https://ollama.com, otherwise the agent uses fixed rules.
 ) else (
     ollama list | findstr /b /c:"%LLM_MODEL%" >nul
     if errorlevel 1 (
-        choice /c YN /t 20 /d N /m "Download Ollama model %LLM_MODEL% now (about 5.2 GB)? Defaults to N in 20s"
+        choice /c YN /t 20 /d N /m "Download Ollama model %LLM_MODEL% now (about 5.2 GB, say Y on the solo or Device A laptop)? Defaults to N in 20s"
         if !errorlevel! EQU 1 ollama pull %LLM_MODEL%
     ) else (
         echo Ollama model %LLM_MODEL% already present.
@@ -67,7 +79,11 @@ if errorlevel 1 (
 )
 
 echo.
-echo Setup complete. Run start.bat to launch the cluster.
+echo Setup complete. Now start this laptop with ONE of:
+echo   start-solo.bat       everything on this one laptop
+echo   start-device-B.bat   2 or 3 laptops: the Docker laptop - start it first
+echo   start-device-A.bat   2 or 3 laptops: the GPU laptop that runs the AI
+echo   start-device-C.bat   3 laptops: the third laptop
 endlocal
 exit /b 0
 
