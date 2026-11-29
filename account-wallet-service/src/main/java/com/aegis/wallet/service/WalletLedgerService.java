@@ -64,14 +64,14 @@ public class WalletLedgerService {
 
         TraderAccount account = accountRepo.findLockedByUserId(order.userId()).orElse(null);
         if (account == null) {
-            publishRejected(order, "Account does not exist: " + order.userId());
+            rejectNewOrder(order, "Account does not exist: " + order.userId());
             return;
         }
 
         if ("BUY".equalsIgnoreCase(order.side())) {
             BigDecimal requiredCash = order.price().multiply(BigDecimal.valueOf(order.quantity()));
             if (!account.hasAvailableCash(requiredCash)) {
-                publishRejected(order, "Insufficient available cash. Needed: " + requiredCash);
+                rejectNewOrder(order, "Insufficient available cash. Needed: " + requiredCash);
                 return;
             }
             account.setAvailableCash(account.getAvailableCash().subtract(requiredCash));
@@ -81,7 +81,7 @@ public class WalletLedgerService {
         } else {
             ShareHolding holding = holdingRepo.findLockedByUserIdAndTicker(order.userId(), order.ticker()).orElse(null);
             if (holding == null || !holding.hasAvailableShares(order.quantity())) {
-                publishRejected(order, "Insufficient available shares for " + order.ticker());
+                rejectNewOrder(order, "Insufficient available shares for " + order.ticker());
                 return;
             }
             holding.setAvailableShares(holding.getAvailableShares() - order.quantity());
@@ -98,7 +98,9 @@ public class WalletLedgerService {
                 order.price(),
                 order.quantity(),
                 order.quantity(),
-                "OPEN"
+                "OPEN",
+                null,
+                Instant.now()
         ));
 
         // Publish order-accepted keyed by ticker so all orders of one stock land on the same partition
@@ -208,8 +210,9 @@ public class WalletLedgerService {
         orderRepo.findById(exec.cancelledOrderId()).ifPresent(order -> {
             if (!"OPEN".equals(order.getStatus())) return;
             int qtyToRelease = exec.quantity();
+            // remainingQty keeps the cancelled (never filled) quantity, so the order history
+            // still shows how much was filled before the cancel: originalQty - remainingQty
             order.setStatus("CANCELLED");
-            order.setRemainingQty(0);
             orderRepo.save(order);
 
             if ("BUY".equalsIgnoreCase(order.getSide())) {
@@ -227,6 +230,17 @@ public class WalletLedgerService {
                 });
             }
         });
+    }
+
+    /** Records the rejected order for the trader's order history, then publishes order-rejected. */
+    private void rejectNewOrder(OrderPayload order, String reason) {
+        orderRepo.save(new WalletOrderRecord(order.orderId(), order.userId(), order.ticker(), order.side(),
+                order.price(), order.quantity(), 0, "REJECTED", truncate(reason), Instant.now()));
+        publishRejected(order, reason);
+    }
+
+    private static String truncate(String reason) {
+        return reason == null || reason.length() <= 200 ? reason : reason.substring(0, 197) + "...";
     }
 
     private void publishRejected(OrderPayload order, String reason) {

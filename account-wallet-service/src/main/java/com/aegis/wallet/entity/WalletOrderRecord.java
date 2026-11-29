@@ -8,6 +8,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 
 @Entity
 @Table(name = "wallet_orders")
@@ -23,5 +24,7 @@ public class WalletOrderRecord {
     private BigDecimal limitPrice;
     private int originalQty;
     private int remainingQty;
-    private String status;        // OPEN, FILLED, CANCELLED
+    private String status;        // OPEN, FILLED, CANCELLED, REJECTED
+    private String statusReason;  // why the wallet rejected it (REJECTED only)
+    private Instant createdAt;
 }
