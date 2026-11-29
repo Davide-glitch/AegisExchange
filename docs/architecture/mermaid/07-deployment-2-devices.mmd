@@ -19,7 +19,7 @@ flowchart LR
     NG["Node-0 · Nginx gateway · :8080 · Docker"]
     RP["Redpanda event bus · :19092 · Docker<br/>KAFKA_ADVERTISED_HOST=192.168.43.20"]
     PG[("PostgreSQL · :5432 · Docker")]
-    B2["Node-2 · Wallet SSOT · :8083 → PostgreSQL"]
+    B2["Node-2 · Wallet SSOT + identity provider · :8083 → PostgreSQL<br/>signs RS256 tokens · public keys at /api/auth/jwks"]
     B1A["Node-1A · Ingestion · :8081"]
     B3A["Node-3A · Matching · :8084"]
     B3B["Node-3B · Matching · :8085"]
@@ -39,6 +39,7 @@ flowchart LR
   NG ==>|"/api/surveillance → A:8088"| A5
   NG ==>|"/proposals → A:8089"| A6
   B9 ==>|"audit button → A:8091"| A8
+  A8 -.->|"sign-in + public keys :8083"| B2
 
   classDef devA fill:#fff4e6,stroke:#e8590c,color:#111
   classDef devB fill:#e7f5ff,stroke:#1c7ed6,color:#111

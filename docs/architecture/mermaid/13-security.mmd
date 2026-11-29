@@ -1,0 +1,32 @@
+sequenceDiagram
+  autonumber
+  actor U as Officer or trader (browser)
+  participant C as Node-9 console (BFF)
+  participant N as Node-0 gateway
+  participant W as Node-2 wallet + identity provider
+  participant X as Any protected node (1A/1B, 3x, 5, 6, 7, 8)
+  participant M as Machine identities (Node-8 agent, Node-7 MCP)
+
+  Note over W: RSA-2048 signing key kept in PostgreSQL · passwords stored as BCrypt hashes
+  U->>C: POST /dashboard/login (username, password)
+  C->>N: POST /api/auth/login
+  N->>W: forward
+  W->>W: BCrypt check · 5 wrong passwords lock the name for 30 s
+  W-->>C: RS256 JWT · sub, roles, iss aegis-node-2, exp 8 h
+  C-->>U: Set-Cookie AEGIS_SESSION · HttpOnly · SameSite=Strict (scripts never see the token)
+
+  U->>C: GET /dashboard/alerts with the cookie
+  C->>C: verify the token · role OFFICER required
+  C->>N: GET /api/surveillance/alerts · Authorization: Bearer token
+  N->>X: forward
+  opt first token only
+    X->>W: GET /api/auth/jwks
+    W-->>X: public key (kid), cached for good
+  end
+  X->>X: check signature, expiry, issuer and role locally (no call to Node-2)
+  X-->>U: 200 · or 401 missing/invalid token · or 403 wrong role
+
+  M->>W: POST /api/auth/login with its own secret
+  W-->>M: 15-minute AGENT token, renewed automatically
+  M->>X: MCP tools · POST /proposals (AGENT) → PENDING
+  M-xX: POST /proposals/{id}/approve → 403, only an OFFICER token can approve

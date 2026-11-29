@@ -18,7 +18,7 @@ flowchart LR
     NG["Node-0 · Nginx gateway · :8080 · Docker"]
     RP["Redpanda event bus · :19092 · Docker<br/>KAFKA_ADVERTISED_HOST=192.168.43.20"]
     PG[("PostgreSQL · :5432 · Docker")]
-    B2["Node-2 · Wallet SSOT · :8083 → PostgreSQL"]
+    B2["Node-2 · Wallet SSOT + identity provider · :8083 → PostgreSQL<br/>signs RS256 tokens · public keys at /api/auth/jwks"]
     B1A["Node-1A · Ingestion · :8081"]
     B3A["Node-3A · Matching · :8084"]
     B4["Node-4 · Market data · :8087"]
@@ -28,7 +28,7 @@ flowchart LR
     direction TB
     C1B["Node-1B · Ingestion · :8082"]
     C3B["Node-3B · Matching · :8085"]
-    C9["Node-9 · Dashboard · :8092<br/>GATEWAY_URL=http://192.168.43.20:8080<br/>AGENT_URL=http://192.168.43.10:8091"]
+    C9["Node-9 · Dashboard · :8092 · start-device-C.bat<br/>GATEWAY_URL=http://192.168.43.20:8080<br/>AGENT_URL=http://192.168.43.10:8091"]
     RP2["phase 2 (optional): second Redpanda broker<br/>replication factor 2 · survives losing B's broker"]
   end
 
@@ -47,6 +47,8 @@ flowchart LR
   C9 ==>|"HTTP → B:8080"| NG
   C9 ==>|"audit → A:8091"| A8
   RP2 -.->|"cluster RPC :33145"| RP
+  A8 -.->|"sign-in + public keys :8083"| B2
+  C9 -.->|"public keys :8083"| B2
 
   classDef devA fill:#fff4e6,stroke:#e8590c,color:#111
   classDef devB fill:#e7f5ff,stroke:#1c7ed6,color:#111

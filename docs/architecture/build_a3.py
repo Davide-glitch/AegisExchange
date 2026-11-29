@@ -79,10 +79,11 @@ PAGES = [
 </ul>
 <h3>Open inbound ports</h3>
 <table>
-<tr><th>Device</th><th>Ports (Windows firewall, private network)</th></tr>
-<tr><td>A</td><td>8082 · 8086 · 8088 · 8089 · 8091</td></tr>
-<tr><td>B</td><td>19092 (Kafka) · 8080 (gateway) · 8092 (dashboard)</td></tr>
+<tr><th>Device</th><th>Ports (opened by the start script, local subnet only)</th></tr>
+<tr><td>A</td><td>8082 · 8086 · 8088–8091</td></tr>
+<tr><td>B</td><td>19092 (Kafka) · 8080 (gateway) · 8083 (sign-in, public keys) · 8092 (dashboard) · 8081 · 8084 · 8085 · 8087 (cluster view)</td></tr>
 </table>
+<p>Start: <b>start-device-B.bat</b> on B, then <b>start-device-A.bat</b> on A.</p>
 """,
     },
     {
@@ -101,10 +102,11 @@ PAGES = [
 <h3>Open inbound ports</h3>
 <table>
 <tr><th>Device</th><th>Ports</th></tr>
-<tr><td>A</td><td>8086 · 8088 · 8089 · 8091</td></tr>
-<tr><td>B</td><td>19092 · 8080</td></tr>
-<tr><td>C</td><td>8082 · 8092 (phase 2: 19092 · 33145)</td></tr>
+<tr><td>A</td><td>8086 · 8088–8091</td></tr>
+<tr><td>B</td><td>19092 · 8080 · 8083 (sign-in) · 8081 · 8084 · 8087</td></tr>
+<tr><td>C</td><td>8082 · 8085 · 8092 (phase 2: 19092 · 33145)</td></tr>
 </table>
+<p>Start: <b>start-device-B.bat</b>, then <b>start-device-A.bat</b> and <b>start-device-C.bat</b>.</p>
 """,
     },
     {
@@ -136,6 +138,34 @@ PAGES = [
 <span class="sw" style="background:#f59f00"></span>Local LLM
 <span class="sw" style="background:#c92a2a"></span>Databases</p>
 <p>Sheets 2–3 open every box · sheet 8 shows everything in one diagram for zooming in on screen.</p>
+""",
+    },
+    {
+        "title": "Security · identity, tokens and separation of duties",
+        "subtitle": "Node-2 signs RS256 access tokens · every node verifies them on its own · the AI can propose, only a human officer can approve",
+        "layout": "with-panel",
+        "diagrams": ["13-security"],
+        "panel": """
+<h3>Who may do what</h3>
+<table>
+<tr><th></th><th>TRADER</th><th>OFFICER</th><th>AGENT</th></tr>
+<tr><td>Place / cancel orders</td><td>own only</td><td>no</td><td>no</td></tr>
+<tr><td>Wallet</td><td>own only</td><td>any (read)</td><td>no</td></tr>
+<tr><td>Surveillance alerts</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>File a proposal</td><td>no</td><td>yes (lifts)</td><td>sanctions only</td></tr>
+<tr><td>Approve / lift</td><td>no</td><td>yes</td><td>no</td></tr>
+<tr><td>MCP tools</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Run an AI audit</td><td>no</td><td>yes</td><td>no</td></tr>
+<tr><td>Market data</td><td colspan="3">public</td></tr>
+</table>
+<h3>Design</h3>
+<ul>
+<li><b>Stateless</b>: no session store; any node verifies any token with Node-2's public key.</li>
+<li><b>Fault tolerant</b>: keys are cached, so a Node-2 crash does not stop verification elsewhere.</li>
+<li><b>Unforgeable</b>: only Node-2 holds the private key (RS256, not a shared secret).</li>
+<li><b>No token passthrough</b>: the MCP server calls Node-5/6 with its own identity; the audit trail records "secops-agent via mcp-server".</li>
+<li><b>Browser</b>: token in an HttpOnly, SameSite=Strict cookie held by Node-9.</li>
+</ul>
 """,
     },
 ]
