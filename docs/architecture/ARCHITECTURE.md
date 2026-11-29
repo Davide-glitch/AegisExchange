@@ -462,7 +462,7 @@ flowchart TB
 
   %% ======================= SHARED / OPS =======================
   LIB["common-events · shared jar used by every service<br/>MessageEnvelope#lt;T#gt; = header · properties · body<br/>OrderPayload · ExecutionPayload · EnforcementPayload<br/>Topics · TickerPartitioner"]
-  OPS["Build & run<br/>setup.bat · start.bat · start-node.bat · kill-node.bat · stop.bat<br/>docker-compose.yml (infra) · docker-compose.full.yml (13 nodes + 3 brokers)<br/>Dockerfile.service · nginx.docker.conf"]
+  OPS["Build & run<br/>setup.bat · start-solo.bat · start-device-A/B/C.bat · start-node.bat · kill-node.bat · stop.bat<br/>docker-compose.yml (infra) · docker-compose.full.yml (13 nodes + 3 brokers)<br/>Dockerfile.service · nginx.docker.conf"]
 
   %% ======================= FLOWS =======================
   BROWSER --> UI
@@ -934,7 +934,8 @@ matching-partition failover between two physical machines**, not just between tw
 
 ### How to start it
 
-One script per laptop. Full step-by-step guide: [`../TWO_LAPTOPS.md`](../TWO_LAPTOPS.md).
+One script per laptop, after the same `setup.bat` on each. Full step-by-step guide:
+[`../DEVICES.md`](../DEVICES.md).
 
 1. Both laptops: `git pull`, then `setup.bat` (Device A: say yes to `qwen3:8b`).
 2. Same phone hotspot; note both IPs with `ipconfig`.
