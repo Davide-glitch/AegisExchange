@@ -8,6 +8,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.security.core.Authentication;
+import com.aegis.security.AegisRoles;
+import com.aegis.security.AegisSecurity;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.Instant;
@@ -36,7 +39,11 @@ public class EnforcementController {
             "FREEZE_ACCOUNT", "THROTTLE_TRADER", "HALT_TICKER",
             "UNFREEZE_ACCOUNT", "UNTHROTTLE_TRADER", "RESUME_TICKER");
 
-    public record ProposalRequest(String targetId, String actionType, String reason) {}
+    /**
+     * @param requestedBy for machine callers: the identity they act for (the MCP server passes the
+     *                    agent that called the tool); recorded in the audit trail only
+     */
+    public record ProposalRequest(String targetId, String actionType, String reason, String requestedBy) {}
 
     private final ProposalRepository proposalRepo;
     private final KafkaTemplate<String, Object> kafkaTemplate;
@@ -52,13 +59,18 @@ public class EnforcementController {
      * re-detects the same anomaly on every audit.
      */
     @PostMapping
-    public synchronized ResponseEntity<?> createProposal(@RequestBody ProposalRequest req) {
+    public synchronized ResponseEntity<?> createProposal(@RequestBody ProposalRequest req, Authentication auth) {
         if (req == null || isBlank(req.targetId()) || isBlank(req.actionType())) {
             return ResponseEntity.badRequest().body(Map.of("error", "targetId and actionType are required"));
         }
         String actionType = req.actionType().trim().toUpperCase();
         if (!ACTION_TYPES.contains(actionType)) {
             return ResponseEntity.badRequest().body(Map.of("error", "actionType must be one of " + ACTION_TYPES));
+        }
+        // The AI may propose sanctions but never propose lifting one
+        if (REVERSAL_OF.containsKey(actionType) && !AegisSecurity.hasRole(auth, AegisRoles.OFFICER)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error",
+                    "Forbidden: only a compliance officer may lift a sanction (" + actionType + ")"));
         }
         String targetId = actionType.endsWith("_TICKER") ? req.targetId().trim().toUpperCase() : req.targetId().trim();
 
@@ -80,6 +92,8 @@ public class EnforcementController {
                 truncate(req.reason()),
                 "PENDING",
                 Instant.now(),
+                null,
+                proposer(req, auth),
                 null
         );
         log.info("New PENDING proposal {}: {} on {}", entity.getProposalId(), actionType, targetId);
@@ -92,7 +106,7 @@ public class EnforcementController {
      * instead of APPROVED-but-never-enforced. Approving twice does not re-publish.
      */
     @PostMapping("/{id}/approve")
-    public synchronized ResponseEntity<?> approveProposal(@PathVariable String id) {
+    public synchronized ResponseEntity<?> approveProposal(@PathVariable String id, Authentication auth) {
         ProposalEntity proposal = proposalRepo.findById(id).orElse(null);
         if (proposal == null) {
             return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Unknown proposal: " + id));
@@ -132,15 +146,26 @@ public class EnforcementController {
 
         proposal.setStatus("APPROVED");
         proposal.setApprovedAt(Instant.now());
+        proposal.setApprovedBy(auth.getName());
         String liftedSanction = REVERSAL_OF.get(proposal.getActionType());
         if (liftedSanction != null) {
             proposalRepo.findFirstByTargetIdAndActionTypeOrderByCreatedAtDesc(proposal.getTargetId(), liftedSanction)
                     .filter(s -> "APPROVED".equals(s.getStatus()))
                     .ifPresent(s -> { s.setStatus("LIFTED"); proposalRepo.save(s); });
         }
-        log.warn("Proposal {} APPROVED: {} on {} published to {}",
-                id, proposal.getActionType(), proposal.getTargetId(), Topics.ENFORCEMENT_EVENTS);
+        log.warn("Proposal {} APPROVED by {}: {} on {} published to {}",
+                id, auth.getName(), proposal.getActionType(), proposal.getTargetId(), Topics.ENFORCEMENT_EVENTS);
         return ResponseEntity.ok(proposalRepo.save(proposal));
+    }
+
+    /** "officer", or for a machine acting for another one "secops-agent via mcp-server". */
+    private static String proposer(ProposalRequest req, Authentication auth) {
+        String caller = auth.getName();
+        if (AegisSecurity.hasRole(auth, AegisRoles.AGENT) && req.requestedBy() != null
+                && req.requestedBy().matches("[A-Za-z0-9_-]{1,64}") && !req.requestedBy().equals(caller)) {
+            return req.requestedBy() + " via " + caller;
+        }
+        return caller;
     }
 
     private static boolean isBlank(String s) {

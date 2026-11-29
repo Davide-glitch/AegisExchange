@@ -24,7 +24,9 @@ public class ProposalEntity {
     private String actionType; // FREEZE_ACCOUNT, THROTTLE_TRADER, HALT_TICKER
     @Column(length = MAX_REASON_LENGTH)
     private String reason;
-    private String status;     // PENDING or APPROVED
+    private String status;     // PENDING, APPROVED or LIFTED
     private Instant createdAt;
     private Instant approvedAt;
+    private String proposedBy; // audit trail: who filed it, e.g. "secops-agent via mcp-server"
+    private String approvedBy; // the compliance officer who approved it
 }

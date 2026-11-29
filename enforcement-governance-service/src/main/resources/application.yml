@@ -18,3 +18,8 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+
+aegis:
+  security:
+    # Node-2, the token issuer: its public keys verify every request
+    auth-url: ${AUTH_URL:http://localhost:8083}
