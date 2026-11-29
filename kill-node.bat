@@ -3,8 +3,7 @@ rem ===========================================================================
 rem  AegisExchange - kill one node, e.g. for the fault-isolation demo
 rem  Usage: kill-node.bat node-3a      (also node-1a, node-2, node-4, node-5, ...)
 rem  The node's window stays open so you can show that the process died.
-rem  Restart it with the same "java ..." line shown at the top of that window, or
-rem  re-run start.bat after stop.bat.
+rem  Bring it back with start-node.bat and the same id, on the laptop that runs it.
 rem ===========================================================================
 if "%~1"=="" (
     echo Usage: kill-node.bat ^<node-id^>   e.g. kill-node.bat node-3a

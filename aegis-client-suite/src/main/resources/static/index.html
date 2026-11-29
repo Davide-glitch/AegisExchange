@@ -1025,7 +1025,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) tick
 
 // ------------------------------------------------------------------ start
 if (location.protocol === 'file:') {
-    document.body.innerHTML = '<div class="banner" style="margin:40px">This console is served by Node-9. Run start.bat, then open <a href="http://localhost:8092">http://localhost:8092</a>.</div>';
+    document.body.innerHTML = '<div class="banner" style="margin:40px">This console is served by Node-9. Run start-solo.bat, then open <a href="http://localhost:8092">http://localhost:8092</a>.</div>';
 } else {
     $('login-dot').className = 'dot';
     boot().then(() => { if (!state.offline) { $('login-dot').className = 'dot ok'; $('login-status').textContent = 'Connected to Node-9'; } });

@@ -1,9 +1,9 @@
 @echo off
 rem ===========================================================================
-rem  AegisExchange - stop everything started by start.bat
+rem  AegisExchange - stop everything on this laptop (solo or any device)
 rem  Kills every Java node (found by its -Daegis.node marker) together with its
 rem  console window, then removes the Docker containers. All state lives in memory
-rem  or in containers without volumes, so the next start.bat begins clean.
+rem  or in containers without volumes, so the next start begins clean.
 rem ===========================================================================
 cd /d "%~dp0"
 

@@ -5,7 +5,7 @@
 #   3. Dashboard:        http://localhost:8092
 #   4. Stop:             docker compose -f docker-compose.full.yml down
 #
-# Do not run it at the same time as docker-compose.yml / start.bat: both publish ports 5432,
+# Do not run it at the same time as docker-compose.yml / start-solo.bat: both publish ports 5432,
 # 8080-8092 and 19092. Topics use replication factor 3, so one broker can be stopped
 # (docker stop aegis-redpanda-2) without losing data or availability.
 name: aegis-full

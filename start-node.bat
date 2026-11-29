@@ -7,7 +7,7 @@ rem    node-2               wallet SSOT           (:8083)
 rem    node-3a node-3b node-3c  matching engine   (:8084 :8085 :8086)
 rem    node-4 market data (:8087)  node-5 surveillance (:8088)  node-6 governance (:8089)
 rem    node-7 MCP server  (:8090)  node-8 SecOps agent (:8091)  node-9 dashboard  (:8092)
-rem  Infrastructure must be running (start.bat, or docker compose up -d).
+rem  Infrastructure must be running (start-solo.bat or start-device-B.bat).
 rem  -Daegis.node=<id> marks the JVM so stop.bat / kill-node.bat can find it.
 rem ===========================================================================
 setlocal
