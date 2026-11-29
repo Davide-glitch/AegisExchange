@@ -1,4 +1,27 @@
-# Running AegisExchange on two or three laptops
+# Running AegisExchange on 1, 2 or 3 laptops
+
+**Every laptop runs the same `setup.bat`. Only the start script differs:**
+
+| Setup | Docker laptop | GPU laptop (runs the AI) | Third laptop | Dashboard |
+|---|---|---|---|---|
+| **Solo** (1 laptop) | `start-solo.bat` (everything) | – | – | `http://localhost:8092` |
+| **2 laptops** | `start-device-B.bat` (first) | `start-device-A.bat` | – | `http://<B IP>:8092` |
+| **3 laptops** | `start-device-B.bat` (first) | `start-device-A.bat` | `start-device-C.bat` | `http://<C IP>:8092` |
+
+`stop.bat` stops whatever runs on that laptop. `check-cluster.bat` shows the status of every node.
+Sign in as **`officer` / `officer-pass`** (compliance console) or **`trader-1` / `trader-pass`**
+(trading desk).
+
+The letters name each laptop's **job**, not a count: **A** is always the GPU laptop with the AI,
+**B** always the Docker hub with the database and event bus, and **C** is the optional third
+laptop. That is why A and B keep the same script and job when a third laptop joins: on the first
+run, the A and B scripts ask whether there are 2 or 3 laptops.
+
+## Solo
+
+`start-solo.bat` starts Docker (Redpanda, PostgreSQL, Nginx gateway), all 12 Java nodes (each in
+its own window) and checks Ollama for the AI agent. It ends with a status table and opens the
+dashboard. Needs Docker Desktop running and, for the AI, Ollama with `qwen3:8b`.
 
 ## Two laptops
 
@@ -26,10 +49,10 @@ and its partitions and traffic move to the others. Sheet 5 of the PDF shows it.
 ## Once, on each laptop
 
 1. `git pull` on `main`.
-2. Run `setup.bat`. It builds the executable jars.
-   - Device A: answer **Y** to the `qwen3:8b` question (or run `ollama pull qwen3:8b`).
-   - Device B: Docker Desktop must be running. Answer **N** to the model question.
-   - Device C: answer **N**.
+2. Run `setup.bat`. It builds the executable jars, the same on every laptop.
+   - Solo or Device A (runs the AI): answer **Y** to the `qwen3:8b` question (or run `ollama pull qwen3:8b`).
+   - Solo or Device B (runs Docker): have Docker Desktop running, so `setup.bat` downloads the images.
+   - Device A and C don't need Docker, and B and C don't need Ollama: `setup.bat` just notes it.
 3. If your IDE (Antigravity, VS Code, IntelliJ) builds the project, run `stop.bat` and then
    `setup.bat` again before starting. IDE builds overwrite the executable jars; the start scripts
    detect it and tell you.
