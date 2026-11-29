@@ -1,5 +1,7 @@
 package com.aegis.events;
 
+import java.util.List;
+
 /**
  * Deterministic ticker-to-partition routing for order-accepted and execution-events, matching
  * the architecture diagram: partition 0 = AAPL, MSFT; 1 = GOOGL, NVDA; 2 = TSLA, AMD.
@@ -14,6 +16,9 @@ package com.aegis.events;
 public final class TickerPartitioner {
 
     public static final int PARTITIONS = 3;
+
+    /** The stocks listed on the exchange, in partition order. */
+    public static final List<String> LISTED_TICKERS = List.of("AAPL", "MSFT", "GOOGL", "NVDA", "TSLA", "AMD");
 
     private TickerPartitioner() {}
 
