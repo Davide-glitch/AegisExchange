@@ -11,6 +11,9 @@ echo Stopping Java nodes...
 rem Kills the JVMs and their windows; also closes windows of nodes that already crashed
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$p = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match '-Daegis\.node=' }; $java = @($p | Where-Object { $_.Name -eq 'java.exe' }).Count; foreach ($x in $p) { Stop-Process -Id $x.ProcessId -Force -ErrorAction SilentlyContinue }; Write-Host ('  stopped ' + $java + ' running node(s), closed ' + @($p | Where-Object { $_.Name -eq 'cmd.exe' }).Count + ' window(s)')"
 
+rem Settings of a multi-laptop session; the next start script writes them again
+if exist node-env.cmd del /q node-env.cmd
+
 echo Stopping Docker infrastructure...
 rem Device A of the 2-laptop setup may not run Docker at all
 docker info >nul 2>nul && docker compose down

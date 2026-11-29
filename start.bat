@@ -23,6 +23,9 @@ for %%M in (order-ingestion-service account-wallet-service matching-engine-servi
 
 docker info >nul 2>nul || (echo ERROR: Docker is not running. Start Docker Desktop first. & exit /b 1)
 
+rem Single-laptop mode: forget any multi-laptop settings a device script left behind
+if exist node-env.cmd del /q node-env.cmd
+
 echo Checking that the node ports 8081-8092 are free...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$busy = @(); foreach ($port in 8081..8092) { $c = Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1; if ($c) { $p = Get-Process -Id $c.OwningProcess -ErrorAction SilentlyContinue; $busy += ('  port ' + $port + ' is used by ' + $p.ProcessName + ' (pid ' + $c.OwningProcess + ')') } }; if ($busy) { Write-Host 'ERROR: ports needed by AegisExchange nodes are already in use:'; $busy | ForEach-Object { Write-Host $_ }; Write-Host 'Run stop.bat if these are old AegisExchange nodes, otherwise close those programs (e.g. another dev server).'; exit 1 }; exit 0"
 if errorlevel 1 exit /b 1
@@ -62,7 +65,7 @@ for %%N in (node-2 node-1a node-1b node-3a node-3b node-3c node-4 node-5 node-6 
 
 echo.
 echo All 12 Java nodes are starting (plus Node-0, the Nginx gateway, in Docker).
-echo   Dashboard     http://localhost:8092
+echo   Dashboard     http://localhost:8092   sign in as officer / officer-pass  or  trader-1 / trader-pass
 echo   Gateway       http://localhost:8080
 echo   Swagger UI    http://localhost:8081/swagger-ui.html  (ingestion), :8083 wallet, :8089 governance
 echo   MCP endpoint  http://localhost:8090/mcp

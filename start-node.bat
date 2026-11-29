@@ -12,6 +12,9 @@ rem  -Daegis.node=<id> marks the JVM so stop.bat / kill-node.bat can find it.
 rem ===========================================================================
 setlocal
 cd /d "%~dp0"
+rem On a multi-laptop setup the device scripts save this laptop's settings (Kafka and sign-in on
+rem Device B, ...) in node-env.cmd, so a node restarted here rejoins the same cluster
+if exist "%~dp0node-env.cmd" call "%~dp0node-env.cmd"
 rem Lean JVM settings so 12 nodes fit on a laptop: serial GC, C1-only JIT, smaller code cache,
 rem metaspace and thread stacks (each node needs roughly half the memory of the defaults)
 set "JVM_OPTS=-Xms32m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=192m -Xss512k"
