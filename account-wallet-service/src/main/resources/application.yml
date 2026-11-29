@@ -24,3 +24,16 @@ spring:
       value-deserializer: org.springframework.kafka.support.serializer.JsonDeserializer
       properties:
         spring.json.trusted.packages: "com.aegis.events"
+
+# Node-2 is the identity provider: it signs the access tokens every node verifies.
+# Demo credentials; set these environment variables to change them (the agent, the MCP server
+# and the dashboard's bots must then use the same values).
+aegis:
+  auth:
+    trader-password: ${AEGIS_TRADER_PASSWORD:trader-pass}
+    officer-password: ${AEGIS_OFFICER_PASSWORD:officer-pass}
+    agent-secret: ${AEGIS_AGENT_SECRET:node8-agent-7f3a9c2e}
+    mcp-secret: ${AEGIS_MCP_SECRET:node7-mcp-4b8d1e6f}
+    # People sign in for a trading day; machine identities renew their short tokens automatically
+    human-token-ttl: ${AEGIS_HUMAN_TOKEN_TTL:PT8H}
+    agent-token-ttl: ${AEGIS_AGENT_TOKEN_TTL:PT15M}
