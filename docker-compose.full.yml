@@ -12,6 +12,8 @@ name: aegis-full
 
 x-kafka-env: &kafka-env
   KAFKA_SERVERS: redpanda-1:9092,redpanda-2:9092,redpanda-3:9092
+  # Node-2 signs the access tokens; every node downloads its public keys from here
+  AUTH_URL: http://node-2:8083
 
 x-java-node: &java-node
   build: &java-build
@@ -272,6 +274,7 @@ services:
     container_name: node-7-mcp-server
     environment:
       SERVER_PORT: 8090
+      AUTH_URL: http://node-2:8083
       SURVEILLANCE_URL: http://node-5:8088
       ENFORCEMENT_URL: http://node-6:8089
     ports:
@@ -285,6 +288,7 @@ services:
     container_name: node-8-secops-agent
     environment:
       SERVER_PORT: 8091
+      AUTH_URL: http://node-2:8083
       MCP_SERVER_URL: http://node-7:8090
       # Ollama runs on the host (it needs the GPU); qwen3:8b chooses the MCP tools
       LLM_BASE_URL: http://host.docker.internal:11434
@@ -302,7 +306,10 @@ services:
     container_name: node-9-client-suite
     environment:
       SERVER_PORT: 8092
+      AUTH_URL: http://node-2:8083
       GATEWAY_URL: http://node-0:8080
       AGENT_URL: http://node-8:8091
+      # The dashboard's cluster view probes every container by its service name
+      CLUSTER_NODES: node-0=node-0:8080,node-1a=node-1a:8081,node-1b=node-1b:8082,node-2=node-2:8083,node-3a=node-3a:8084,node-3b=node-3b:8085,node-3c=node-3c:8086,node-4=node-4:8087,node-5=node-5:8088,node-6=node-6:8089,node-7=node-7:8090,node-8=node-8:8091,node-9=localhost:8092,redpanda=redpanda-1:9092,postgres=postgres-ssot:5432
     ports:
       - "8092:8092"
