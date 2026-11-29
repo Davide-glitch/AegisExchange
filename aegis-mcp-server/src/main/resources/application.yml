@@ -15,3 +15,10 @@ mcp:
   # Browsers send an Origin header; the MCP spec requires rejecting unexpected origins
   # (DNS-rebinding protection). Requests without Origin (agents, CLI clients) are always allowed.
   allowed-origins: ${MCP_ALLOWED_ORIGINS:http://localhost,http://127.0.0.1}
+
+aegis:
+  security:
+    # Node-2, the token issuer: verifies callers' tokens (JWKS) and signs this server in
+    auth-url: ${AUTH_URL:http://localhost:8083}
+    client-id: mcp-server
+    client-secret: ${AEGIS_MCP_SECRET:node7-mcp-4b8d1e6f}

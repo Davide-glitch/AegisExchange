@@ -1,11 +1,16 @@
 package com.aegis.mcp;
 
+import com.aegis.security.ServiceTokenClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -13,11 +18,16 @@ import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /**
  * The four AegisExchange SecOps tools exposed over MCP. Read tools query the surveillance
  * replica (Node-5); propose_enforcement files a PENDING proposal with governance (Node-6).
  * No tool can enforce anything directly: approval stays with a human operator.
+ *
+ * <p>Downstream calls use the MCP server's own identity ({@code mcp-server}, role AGENT), never
+ * the caller's token: passing a client's token through to other APIs is an anti-pattern the MCP
+ * security guidelines forbid. The caller is recorded in the proposal's audit trail instead.
  */
 @Component
 public class McpToolRegistry {
@@ -38,12 +48,14 @@ public class McpToolRegistry {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final ServiceTokenClient identity;
     private final String surveillanceUrl;
     private final String enforcementUrl;
 
-    public McpToolRegistry(ObjectMapper objectMapper,
+    public McpToolRegistry(ObjectMapper objectMapper, ServiceTokenClient identity,
                            @Value("${surveillance.url:http://localhost:8088}") String surveillanceUrl,
                            @Value("${enforcement.url:http://localhost:8089}") String enforcementUrl) {
+        this.identity = identity;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(10));
@@ -115,13 +127,20 @@ public class McpToolRegistry {
             }
             body.put(field, value.asText());
         }
+        Authentication caller = SecurityContextHolder.getContext().getAuthentication();
+        if (caller != null) {
+            body.put("requestedBy", caller.getName());
+        }
         try {
-            return restClient.post()
+            return withToken(authorization -> restClient.post()
                     .uri(enforcementUrl + "/proposals")
+                    .header(HttpHeaders.AUTHORIZATION, authorization)
                     .contentType(MediaType.APPLICATION_JSON)
                     .body(body)
                     .retrieve()
-                    .body(JsonNode.class);
+                    .body(JsonNode.class));
+        } catch (IllegalStateException e) {
+            throw new ToolExecutionException("MCP server cannot authenticate: " + e.getMessage());
         } catch (RestClientResponseException e) {
             throw new ToolExecutionException("Governance service rejected the proposal ("
                     + e.getStatusCode().value() + "): " + e.getResponseBodyAsString());
@@ -132,9 +151,24 @@ public class McpToolRegistry {
 
     private JsonNode get(String url) {
         try {
-            return restClient.get().uri(url).retrieve().body(JsonNode.class);
+            return withToken(authorization -> restClient.get().uri(url)
+                    .header(HttpHeaders.AUTHORIZATION, authorization)
+                    .retrieve()
+                    .body(JsonNode.class));
+        } catch (IllegalStateException e) {
+            throw new ToolExecutionException("MCP server cannot authenticate: " + e.getMessage());
         } catch (Exception e) {
             throw new ToolExecutionException("Surveillance service (Node-5) unavailable: " + e.getMessage());
+        }
+    }
+
+    /** Runs the call with the MCP server's token; after a 401 signs in again and retries once. */
+    private JsonNode withToken(Function<String, JsonNode> call) {
+        try {
+            return call.apply(identity.authorizationHeader());
+        } catch (HttpClientErrorException.Unauthorized e) {
+            identity.invalidate();
+            return call.apply(identity.authorizationHeader());
         }
     }
 
