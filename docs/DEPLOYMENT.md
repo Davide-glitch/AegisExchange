@@ -2,18 +2,18 @@
 
 Three ways to run AegisExchange, from simplest to most distributed.
 
-**Prerequisites:** JDK 21, Docker Desktop, and Maven (on `PATH`, or the copy bundled with
+**Prerequisites:** JDK 21, Docker Desktop (on the solo laptop or Device B), and Maven (on `PATH`, or the copy bundled with
 IntelliJ IDEA, which `setup.bat` finds automatically). Optional: [Ollama](https://ollama.com)
 with `qwen3:8b` (`ollama pull qwen3:8b`, 5.2 GB, fits an 8 GB GPU) so the SecOps agent's LLM
 chooses the MCP tools; without it the agent falls back to a fixed rule-based procedure.
 
 ---
 
-## 1. One laptop (recommended for development and the demo)
+## 1. One laptop: solo (recommended for development and the demo)
 
 ```bat
 setup.bat      :: once, and after every code change: checks tools, builds jars, pulls images
-start.bat      :: infrastructure in Docker + 12 Java nodes, each in its own window
+start-solo.bat :: infrastructure in Docker + 12 Java nodes, each in its own window
 stop.bat       :: stops all nodes and removes the containers
 ```
 
@@ -39,12 +39,12 @@ docker compose -f docker-compose.full.yml down
 - Simulate a crash with `docker kill matching-node-3a`. `docker stop` is a graceful shutdown,
   which hands its partitions over immediately.
 - The agent reaches Ollama on the host through `host.docker.internal:11434`.
-- Don't run it at the same time as `start.bat`: both use the same host ports.
+- Don't run it at the same time as `start-solo.bat`: both use the same host ports.
 
 ## 3. Several laptops on one network (physical distribution)
 
 > **Two or three laptops:** use the scripts instead of the manual steps below. See
-> [`TWO_LAPTOPS.md`](TWO_LAPTOPS.md) (`start-device-B.bat` on the Docker laptop, then
+> [`DEVICES.md`](DEVICES.md) (`start-device-B.bat` on the Docker laptop, then
 > `start-device-A.bat` on the GPU laptop and `start-device-C.bat` on a third one). The manual
 > commands below remain the reference for other placements. Every node outside Device B also needs
 > `--AUTH_URL=http://<Laptop 1 IP>:8083` (Node-2 signs the tokens the nodes verify).

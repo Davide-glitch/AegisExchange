@@ -10,11 +10,18 @@ proposals.
 
 ## Quick start (Windows)
 
-```bat
-setup.bat      :: once, and after code changes: checks Java/Maven/Docker, builds, pulls images
-start.bat      :: starts the 13-node cluster and opens the dashboard at http://localhost:8092
-stop.bat       :: stops everything
-```
+**Every laptop runs the same `setup.bat`** (once, and after every `git pull`): it checks Java and
+Maven, builds the jars, pulls the Docker images if Docker runs, and offers to download `qwen3:8b`.
+**Then start the laptop with the script for your setup:**
+
+| Setup | Start | Notes |
+|---|---|---|
+| **Solo**, 1 laptop | `start-solo.bat` | Docker + all 12 Java nodes + the AI on this laptop |
+| **2 laptops** | `start-device-B.bat` on the Docker laptop first, then `start-device-A.bat` on the GPU laptop | A runs the AI and SecOps plane, B the database, event bus and gateway |
+| **3 laptops** | the same, plus `start-device-C.bat` on the third laptop | C runs Node-1B, Node-3B and the dashboard |
+
+`stop.bat` stops a laptop; `check-cluster.bat` shows every node's status. Step-by-step guide for
+all three setups: [docs/DEVICES.md](docs/DEVICES.md).
 
 Sign in at <http://localhost:8092>:
 
@@ -26,11 +33,6 @@ Sign in at <http://localhost:8092>:
 
 These are demo credentials; change them with the `AEGIS_*` environment variables
 ([configuration reference](docs/DEPLOYMENT.md#configuration-reference)).
-
-**Two or three laptops** (your GPU laptop runs the AI, another runs Docker and the core exchange,
-an optional third runs the edge and the dashboard): run `start-device-B.bat` on the Docker laptop,
-then `start-device-A.bat` on the GPU laptop and `start-device-C.bat` on the third one. See
-[docs/TWO_LAPTOPS.md](docs/TWO_LAPTOPS.md).
 
 `kill-node.bat <id>` and `start-node.bat <id>` kill or restart a single node (for example
 `node-3a`) for fault-isolation demos. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for running

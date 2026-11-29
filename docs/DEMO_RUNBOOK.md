@@ -9,7 +9,7 @@ fault-isolation matrix, the autonomous SecOps governance loop and the security m
 ```bat
 stop.bat        :: make sure nothing old is running
 setup.bat       :: rebuild (and optionally download the Ollama model)
-start.bat       :: wait ~40 s, the dashboard opens at http://localhost:8092
+start-solo.bat  :: wait ~40 s, the dashboard opens at http://localhost:8092
 ```
 
 Sign in as **`officer` / `officer-pass`**: the **compliance console** opens. Keep a second
@@ -121,7 +121,7 @@ Then show in the browser:
 - Repeated **normal trading** between `trader-1` and `trader-2` eventually forms a "wash ring"
   (≥ 3 trades between the same pair). That's a false positive of the simple heuristic, and a good
   example of why a human approves the proposals.
-- `stop.bat` + `start.bat` gives a completely clean exchange (new database, new signing key: sign
+- `stop.bat` + `start-solo.bat` gives a completely clean exchange (new database, new signing key: sign
   in again).
 - The surveillance counters and quotes replay from the event log on every restart. Wallet state is
   in PostgreSQL inside a container without a volume, so `stop.bat` resets it.
