@@ -1,20 +1,25 @@
 <#
 .SYNOPSIS
-  AegisExchange 2-laptop setup.
+  AegisExchange on 2 or 3 laptops.
 
-  Device A = laptop with the GPU: Ollama + AI & SecOps plane (Node-5, 6, 7, 8) + Node-1B + Node-3C
-  Device B = core hub: Docker (Redpanda, PostgreSQL, Nginx gateway) + Node-1A, 2, 3A, 3B, 4, 9
+  2 laptops:
+    Device A = GPU laptop: Ollama + AI & SecOps plane (Node-5, 6, 7, 8) + Node-1B + Node-3C
+    Device B = core hub:   Docker (Redpanda, PostgreSQL, Nginx gateway) + Node-1A, 2, 3A, 3B, 4, 9
+  3 laptops:
+    Device A = GPU laptop: Ollama + Node-5, 6, 7, 8 + Node-3C
+    Device B = core hub:   Docker + Node-1A, 2, 3A, 4
+    Device C = edge:       Node-1B, Node-3B, Node-9 (dashboard)
 
-  Start Device B first, then Device A. Use -Role check on either laptop to see the whole cluster.
-  Called by start-device-A.bat, start-device-B.bat and check-cluster.bat.
+  Start Device B first, then the others. Use -Role check on any laptop to see the whole cluster.
+  Called by start-device-A.bat, start-device-B.bat, start-device-C.bat and check-cluster.bat.
 
-.PARAMETER Role         A, B or check
-.PARAMETER Reconfigure  ask for both IP addresses again
+.PARAMETER Role         A, B, C or check
+.PARAMETER Reconfigure  ask for the number of laptops and the IP addresses again
 .PARAMETER NoBrowser    do not open the dashboard at the end
-.PARAMETER SkipFirewall do not create the inbound firewall rule (e.g. rehearsing both roles on one laptop)
+.PARAMETER SkipFirewall do not create the inbound firewall rule (e.g. rehearsing all roles on one laptop)
 #>
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('A', 'B', 'check')][string]$Role,
+    [Parameter(Mandatory = $true)][ValidateSet('A', 'B', 'C', 'check')][string]$Role,
     [switch]$Reconfigure,
     [switch]$NoBrowser,
     [switch]$SkipFirewall
@@ -26,38 +31,48 @@ $ErrorActionPreference = 'Continue'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
 $EnvFile = Join-Path $Root 'devices.env'
+$NodeEnvFile = Join-Path $Root 'node-env.cmd'
 $NginxTemplate = Join-Path $Root 'nginx\nginx.2devices.template.conf'
 $NginxGenerated = Join-Path $Root 'nginx\nginx.2devices.conf'
 $OllamaModel = 'qwen3:8b'
 
-# Which nodes each laptop runs: start-node.bat id, port, name, module (for the jar check)
-$Nodes = @{
-    'A' = @(
-        @{ Id = 'node-5';  Port = 8088; Name = 'Node-5  Surveillance';  Module = 'surveillance-risk-service' },
-        @{ Id = 'node-6';  Port = 8089; Name = 'Node-6  Governance';    Module = 'enforcement-governance-service' },
-        @{ Id = 'node-7';  Port = 8090; Name = 'Node-7  MCP server';    Module = 'aegis-mcp-server' },
-        @{ Id = 'node-8';  Port = 8091; Name = 'Node-8  SecOps agent';  Module = 'autonomous-secops-agent' },
-        @{ Id = 'node-1b'; Port = 8082; Name = 'Node-1B Ingestion';     Module = 'order-ingestion-service' },
-        @{ Id = 'node-3c'; Port = 8086; Name = 'Node-3C Matching';      Module = 'matching-engine-service' }
-    )
-    'B' = @(
-        @{ Id = 'node-2';  Port = 8083; Name = 'Node-2  Wallet SSOT';   Module = 'account-wallet-service' },
-        @{ Id = 'node-1a'; Port = 8081; Name = 'Node-1A Ingestion';     Module = 'order-ingestion-service' },
-        @{ Id = 'node-3a'; Port = 8084; Name = 'Node-3A Matching';      Module = 'matching-engine-service' },
-        @{ Id = 'node-3b'; Port = 8085; Name = 'Node-3B Matching';      Module = 'matching-engine-service' },
-        @{ Id = 'node-4';  Port = 8087; Name = 'Node-4  Market data';   Module = 'market-data-service' },
-        @{ Id = 'node-9';  Port = 8092; Name = 'Node-9  Dashboard';     Module = 'aegis-client-suite' }
-    )
+# Every Java node: start-node.bat id, port, name, module (for the jar check)
+$AllNodes = @{
+    'node-1a' = @{ Id = 'node-1a'; Port = 8081; Name = 'Node-1A Ingestion';    Module = 'order-ingestion-service' }
+    'node-1b' = @{ Id = 'node-1b'; Port = 8082; Name = 'Node-1B Ingestion';    Module = 'order-ingestion-service' }
+    'node-2'  = @{ Id = 'node-2';  Port = 8083; Name = 'Node-2  Wallet + auth'; Module = 'account-wallet-service' }
+    'node-3a' = @{ Id = 'node-3a'; Port = 8084; Name = 'Node-3A Matching';     Module = 'matching-engine-service' }
+    'node-3b' = @{ Id = 'node-3b'; Port = 8085; Name = 'Node-3B Matching';     Module = 'matching-engine-service' }
+    'node-3c' = @{ Id = 'node-3c'; Port = 8086; Name = 'Node-3C Matching';     Module = 'matching-engine-service' }
+    'node-4'  = @{ Id = 'node-4';  Port = 8087; Name = 'Node-4  Market data';  Module = 'market-data-service' }
+    'node-5'  = @{ Id = 'node-5';  Port = 8088; Name = 'Node-5  Surveillance'; Module = 'surveillance-risk-service' }
+    'node-6'  = @{ Id = 'node-6';  Port = 8089; Name = 'Node-6  Governance';   Module = 'enforcement-governance-service' }
+    'node-7'  = @{ Id = 'node-7';  Port = 8090; Name = 'Node-7  MCP server';   Module = 'aegis-mcp-server' }
+    'node-8'  = @{ Id = 'node-8';  Port = 8091; Name = 'Node-8  SecOps agent'; Module = 'autonomous-secops-agent' }
+    'node-9'  = @{ Id = 'node-9';  Port = 8092; Name = 'Node-9  Dashboard';    Module = 'aegis-client-suite' }
+}
+# Which laptop runs which node, for 2 and for 3 laptops (start order: Node-2 first on B)
+$Placement = @{
+    '2' = @{
+        'A' = @('node-5', 'node-6', 'node-7', 'node-8', 'node-1b', 'node-3c')
+        'B' = @('node-2', 'node-1a', 'node-3a', 'node-3b', 'node-4', 'node-9')
+    }
+    '3' = @{
+        'A' = @('node-5', 'node-6', 'node-7', 'node-8', 'node-3c')
+        'B' = @('node-2', 'node-1a', 'node-3a', 'node-4')
+        'C' = @('node-1b', 'node-3b', 'node-9')
+    }
 }
 # Docker infrastructure on Device B (PostgreSQL stays local to B, so it is not exposed)
 $InfraB = @(
     @{ Port = 19092; Name = 'Redpanda (Kafka)' },
     @{ Port = 8080;  Name = 'Node-0  Nginx gateway' }
 )
-# Inbound ports each laptop must accept from the other one (also used by check-cluster)
+# Inbound ports each laptop accepts from the others (the same rule serves 2 and 3 laptops)
 $FirewallPorts = @{
     'A' = @(8082, 8086, 8088, 8089, 8090, 8091)
     'B' = @(8080, 8081, 8083, 8084, 8085, 8087, 8092, 19092)
+    'C' = @(8082, 8085, 8092)
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -107,11 +122,13 @@ function Read-DevicesEnv {
 
 function Save-DevicesEnv($cfg) {
     $text = @(
-        '# AegisExchange 2-laptop setup. Both laptops must have the same two lines.',
+        '# AegisExchange multi-laptop setup. Every laptop must have the same lines.',
         '# Find an IP with "ipconfig" (Wireless LAN adapter Wi-Fi, IPv4 Address).',
+        "DEVICES=$($cfg['DEVICES'])",
         "DEVICE_A_IP=$($cfg['DEVICE_A_IP'])",
         "DEVICE_B_IP=$($cfg['DEVICE_B_IP'])"
     )
+    if ($cfg['DEVICES'] -eq '3') { $text += "DEVICE_C_IP=$($cfg['DEVICE_C_IP'])" }
     Set-Content -Path $EnvFile -Value $text -Encoding ASCII
 }
 
@@ -124,46 +141,89 @@ function Read-Ip($prompt, $default) {
     }
 }
 
+function Read-DeviceCount($default) {
+    while ($true) {
+        $answer = Read-Host "  How many laptops take part (2 or 3)? [$default]"
+        if ([string]::IsNullOrWhiteSpace($answer)) { $answer = $default }
+        if ($answer -in @('2', '3')) { return $answer }
+    }
+}
+
+$DeviceLabels = @{
+    'A' = 'Device A (the GPU laptop running the AI)'
+    'B' = 'Device B (the laptop running Docker)'
+    'C' = 'Device C (the third laptop: Node-1B, 3B and the dashboard)'
+}
+
 function Get-DeviceConfig($myRole) {
     $cfg = Read-DevicesEnv
     $lanIp = Get-LanIp
     $localIps = @(Get-LocalIps)
     $changed = $false
 
-    if ($myRole -in @('A', 'B')) {
-        $myKey = "DEVICE_${myRole}_IP"
-        $otherRole = if ($myRole -eq 'A') { 'B' } else { 'A' }
-        $otherKey = "DEVICE_${otherRole}_IP"
+    if ($myRole -eq 'C') {
+        if ($cfg['DEVICES'] -ne '3') { $cfg['DEVICES'] = '3'; $changed = $true }
+    } elseif ($Reconfigure -or $cfg['DEVICES'] -notin @('2', '3')) {
+        $default = if ($cfg['DEVICES'] -in @('2', '3')) { $cfg['DEVICES'] } else { '2' }
+        $cfg['DEVICES'] = Read-DeviceCount $default
+        $changed = $true
+    }
+    $roles = @('A', 'B')
+    if ($cfg['DEVICES'] -eq '3') { $roles += 'C' }
 
-        if ($Reconfigure -or -not (Test-IpText $cfg[$myKey])) {
-            Write-Host "This laptop is Device $myRole."
-            $cfg[$myKey] = Read-Ip "  IP address of THIS laptop" $lanIp
-            $changed = $true
-        } elseif ($localIps -notcontains $cfg[$myKey]) {
-            Write-Note "devices.env says this laptop is $($cfg[$myKey]), but it now has $lanIp (new network?)."
-            $cfg[$myKey] = Read-Ip "  IP address of THIS laptop" $lanIp
-            $changed = $true
-        }
-        if ($Reconfigure -or -not (Test-IpText $cfg[$otherKey])) {
-            $label = if ($otherRole -eq 'A') { "Device A (the GPU laptop running the AI)" } else { "Device B (the laptop running Docker)" }
-            Write-Host "Run ipconfig on the other laptop and enter its IPv4 address."
-            $cfg[$otherKey] = Read-Ip "  IP address of $label" $null
-            $changed = $true
-        }
-    } else {
-        foreach ($k in @('DEVICE_A_IP', 'DEVICE_B_IP')) {
-            if ($Reconfigure -or -not (Test-IpText $cfg[$k])) {
-                $cfg[$k] = Read-Ip "  $k" $null
+    foreach ($r in $roles) {
+        $key = "DEVICE_${r}_IP"
+        if ($r -eq $myRole) {
+            if ($Reconfigure -or -not (Test-IpText $cfg[$key])) {
+                Write-Host "This laptop is Device $r."
+                $cfg[$key] = Read-Ip '  IP address of THIS laptop' $lanIp
+                $changed = $true
+            } elseif ($localIps -notcontains $cfg[$key]) {
+                Write-Note "devices.env says this laptop is $($cfg[$key]), but it now has $lanIp (new network?)."
+                $cfg[$key] = Read-Ip '  IP address of THIS laptop' $lanIp
                 $changed = $true
             }
+        } elseif ($Reconfigure -or -not (Test-IpText $cfg[$key])) {
+            Write-Host 'Run ipconfig on the other laptop and enter its IPv4 address.'
+            $cfg[$key] = Read-Ip "  IP address of $($DeviceLabels[$r])" $null
+            $changed = $true
         }
     }
     if ($changed) {
         Save-DevicesEnv $cfg
-        Write-Note "Saved to devices.env. The other laptop's devices.env must contain the same two addresses."
+        Write-Note "Saved to devices.env. The other laptops' devices.env must contain the same lines."
     }
-    Write-Ok "Device A (AI & SecOps) = $($cfg['DEVICE_A_IP'])    Device B (core hub) = $($cfg['DEVICE_B_IP'])"
+    $line = "$($cfg['DEVICES']) laptops: A (AI & SecOps) = $($cfg['DEVICE_A_IP'])    B (core hub) = $($cfg['DEVICE_B_IP'])"
+    if ($cfg['DEVICES'] -eq '3') { $line += "    C (edge) = $($cfg['DEVICE_C_IP'])" }
+    Write-Ok $line
     return $cfg
+}
+
+function Get-RoleNodes($cfg, $r) {
+    return @($Placement[$cfg['DEVICES']][$r] | ForEach-Object { $AllNodes[$_] })
+}
+
+# Laptop that runs a node, in the current placement
+function Get-NodeDevice($cfg, $nodeId) {
+    foreach ($r in $Placement[$cfg['DEVICES']].Keys) {
+        if ($Placement[$cfg['DEVICES']][$r] -contains $nodeId) { return $r }
+    }
+    return $null
+}
+
+# The dashboard's cluster view: every node with the IP of the laptop that runs it
+function Get-ClusterNodesSpec($cfg) {
+    $ipB = $cfg['DEVICE_B_IP']
+    $items = @("node-0=${ipB}:8080")
+    foreach ($id in @('node-1a', 'node-1b', 'node-2', 'node-3a', 'node-3b', 'node-3c', 'node-4', 'node-5',
+                      'node-6', 'node-7', 'node-8', 'node-9')) {
+        $ip = $cfg["DEVICE_$(Get-NodeDevice $cfg $id)_IP"]
+        $items += "$id=${ip}:$($AllNodes[$id].Port)"
+    }
+    $items += "redpanda=${ipB}:19092"
+    # PostgreSQL is not exposed to the network: only list it when the dashboard runs next to it
+    if ((Get-NodeDevice $cfg 'node-9') -eq 'B') { $items += 'postgres=localhost:5432' }
+    return ($items -join ',')
 }
 
 function Test-Port($ip, $port, $timeoutMs = 1500) {
@@ -220,7 +280,7 @@ function Set-FirewallRule($myRole) {
     $portList = $ports -join ','
     $cmd = "New-NetFirewallRule -DisplayName '$name' -Direction Inbound -Protocol TCP -LocalPort $portList " +
            "-Action Allow -Profile Any -RemoteAddress LocalSubnet | Out-Null"
-    Write-Note "Opening inbound ports $($ports -join ', ') for the other laptop (local network only). Windows asks for admin rights once."
+    Write-Note "Opening inbound ports $($ports -join ', ') for the other laptops (local network only). Windows asks for admin rights once."
     try {
         $isAdmin = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole(
             [Security.Principal.WindowsBuiltInRole]::Administrator)
@@ -235,8 +295,36 @@ function Set-FirewallRule($myRole) {
     if (Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue) {
         Write-Ok "firewall rule '$name' created"
     } else {
-        Write-Note "No firewall rule: the other laptop may not reach this one. Re-run and accept the admin prompt."
+        Write-Note 'No firewall rule: the other laptops may not reach this one. Re-run and accept the admin prompt.'
     }
+}
+
+# Environment of the nodes on this laptop. Also written to node-env.cmd, so start-node.bat
+# restarts a single node (e.g. after kill-node.bat in the demo) with the same settings.
+function Set-NodeEnvironment($cfg, $myRole) {
+    $ipA = $cfg['DEVICE_A_IP']
+    $ipB = $cfg['DEVICE_B_IP']
+    $vars = [ordered]@{}
+    if ($myRole -eq 'B') {
+        $vars['KAFKA_SERVERS'] = 'localhost:19092'
+        $vars['AUTH_URL'] = 'http://localhost:8083'
+        $vars['GATEWAY_URL'] = 'http://localhost:8080'
+    } else {
+        $vars['KAFKA_SERVERS'] = "${ipB}:19092"
+        $vars['AUTH_URL'] = "http://${ipB}:8083"
+        $vars['GATEWAY_URL'] = "http://${ipB}:8080"
+    }
+    # The dashboard (Node-9) reaches the agent on Device A and probes every node
+    $vars['AGENT_URL'] = "http://${ipA}:8091"
+    $vars['CLUSTER_NODES'] = Get-ClusterNodesSpec $cfg
+
+    $lines = @('@rem Generated by scripts\aegis-device.ps1 for the multi-laptop setup. start.bat and stop.bat delete it.')
+    foreach ($k in $vars.Keys) {
+        Set-Item -Path "Env:$k" -Value $vars[$k]
+        $lines += "set `"$k=$($vars[$k])`""
+    }
+    Set-Content -Path $NodeEnvFile -Value $lines -Encoding ASCII
+    Write-Ok "nodes use Kafka $($vars['KAFKA_SERVERS']) and sign-in $($vars['AUTH_URL']) (saved in node-env.cmd)"
 }
 
 function Start-Nodes($nodes) {
@@ -262,29 +350,30 @@ function Wait-Nodes($nodes, $timeoutSec) {
 }
 
 function Show-Cluster($cfg) {
-    Write-Step 'Cluster status (both laptops)'
+    Write-Step "Cluster status ($($cfg['DEVICES']) laptops)"
     $rows = @()
-    foreach ($role in @('B', 'A')) {
-        $ip = $cfg["DEVICE_${role}_IP"]
+    $roles = @('B', 'A')
+    if ($cfg['DEVICES'] -eq '3') { $roles += 'C' }
+    foreach ($r in $roles) {
+        $ip = $cfg["DEVICE_${r}_IP"]
         $items = @()
-        if ($role -eq 'B') { $items += $InfraB }
-        $items += $Nodes[$role]
+        if ($r -eq 'B') { $items += $InfraB }
+        $items += Get-RoleNodes $cfg $r
         foreach ($item in $items) {
             $up = Test-Port $ip $item.Port 1200
-            $rows += [pscustomobject]@{ Device = "$role ($ip)"; Port = $item.Port; Service = $item.Name; Status = $(if ($up) { 'UP' } else { 'DOWN' }) }
+            $rows += [pscustomobject]@{ Device = "$r ($ip)"; Port = $item.Port; Service = $item.Name; Status = $(if ($up) { 'UP' } else { 'DOWN' }) }
         }
     }
-    foreach ($r in $rows) {
-        $color = if ($r.Status -eq 'UP') { 'Green' } else { 'Red' }
-        Write-Host ("  {0,-20} :{1,-6} {2,-24} {3}" -f $r.Device, $r.Port, $r.Service, $r.Status) -ForegroundColor $color
+    foreach ($row in $rows) {
+        $color = if ($row.Status -eq 'UP') { 'Green' } else { 'Red' }
+        Write-Host ("  {0,-20} :{1,-6} {2,-24} {3}" -f $row.Device, $row.Port, $row.Service, $row.Status) -ForegroundColor $color
     }
     $down = @($rows | Where-Object { $_.Status -eq 'DOWN' }).Count
+    Write-Host ''
     if ($down -eq 0) {
-        Write-Host ''
         Write-Host '  All 13 nodes are reachable.' -ForegroundColor Green
     } else {
-        Write-Host ''
-        Write-Note "$down service(s) unreachable. Is the other laptop started, on the same network, and were the firewall prompts accepted?"
+        Write-Note "$down service(s) unreachable. Are the other laptops started, on the same network, and were the firewall prompts accepted?"
     }
 }
 
@@ -305,21 +394,18 @@ if ($Role -eq 'check') {
     exit 0
 }
 
-Write-Host ''
-if ($Role -eq 'A') {
-    Write-Host 'AegisExchange - Device A: AI & SecOps (Ollama, Node-5/6/7/8) + Node-1B + Node-3C' -ForegroundColor Cyan
-} else {
-    Write-Host 'AegisExchange - Device B: core hub (Docker: Redpanda, PostgreSQL, gateway) + Node-1A/2/3A/3B/4/9' -ForegroundColor Cyan
-}
-
 Write-Step 'Network'
 $cfg = Get-DeviceConfig $Role
 $ipA = $cfg['DEVICE_A_IP']
 $ipB = $cfg['DEVICE_B_IP']
+$myNodes = Get-RoleNodes $cfg $Role
+Write-Host ''
+Write-Host ("AegisExchange - Device $Role runs: " + (($myNodes | ForEach-Object { $_.Id }) -join ', ') +
+            $(if ($Role -eq 'B') { ' + Docker (Redpanda, PostgreSQL, gateway)' } elseif ($Role -eq 'A') { ' + Ollama' } else { '' })) -ForegroundColor Cyan
 
 Write-Step 'Checks'
-Assert-Jars $Nodes[$Role]
-Assert-PortsFree $Nodes[$Role]
+Assert-Jars $myNodes
+Assert-PortsFree $myNodes
 if ($SkipFirewall) { Write-Note 'firewall rule skipped (-SkipFirewall)' } else { Set-FirewallRule $Role }
 
 if ($Role -eq 'B') {
@@ -328,9 +414,10 @@ if ($Role -eq 'B') {
     Write-Ok 'Docker is running'
 
     Write-Step 'Infrastructure (Docker): Redpanda, PostgreSQL, Nginx gateway'
-    (Get-Content $NginxTemplate -Raw -ErrorAction Stop).Replace('{{DEVICE_A_IP}}', $ipA) |
+    $host1b = $cfg["DEVICE_$(Get-NodeDevice $cfg 'node-1b')_IP"]
+    (Get-Content $NginxTemplate -Raw -ErrorAction Stop).Replace('{{DEVICE_A_IP}}', $ipA).Replace('{{NODE_1B_IP}}', $host1b) |
         Set-Content -Path $NginxGenerated -Encoding ASCII -NoNewline -ErrorAction Stop
-    Write-Ok "gateway routes surveillance, governance and Node-1B to Device A ($ipA)"
+    Write-Ok "gateway routes surveillance and governance to Device A ($ipA), Node-1B to $host1b"
     $env:NGINX_CONF = './nginx/nginx.2devices.conf'
     $env:KAFKA_ADVERTISED_HOST = $ipB
     # Start from a clean exchange (fresh topics and database), like start.bat after stop.bat.
@@ -353,48 +440,54 @@ if ($Role -eq 'B') {
     Write-Ok "Redpanda topics ready, advertised to the network as ${ipB}:19092"
 
     Write-Step 'Starting Device B nodes'
-    $env:KAFKA_SERVERS = 'localhost:19092'
-    $env:GATEWAY_URL = 'http://localhost:8080'
-    $env:AGENT_URL = "http://${ipA}:8091"
-    Start-Nodes $Nodes['B']
-    Wait-Nodes $Nodes['B'] 240
-    Write-Note 'Now run start-device-A.bat on the GPU laptop (it waits for this one).'
+    Set-NodeEnvironment $cfg 'B'
+    Start-Nodes $myNodes
+    Wait-Nodes $myNodes 240
+    Write-Note "Now run start-device-A.bat on the GPU laptop$(if ($cfg['DEVICES'] -eq '3') { ' and start-device-C.bat on the third laptop' }) (they wait for this one)."
 } else {
-    Write-Step 'Local AI (Ollama)'
-    $ollamaUp = Test-Port '127.0.0.1' 11434 800
-    if (-not $ollamaUp -and (Get-Command ollama -ErrorAction SilentlyContinue)) {
-        Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden
-        Start-Sleep -Seconds 4
+    if ($Role -eq 'A') {
+        Write-Step 'Local AI (Ollama)'
         $ollamaUp = Test-Port '127.0.0.1' 11434 800
-    }
-    if ($ollamaUp) {
-        $tags = (Invoke-RestMethod -Uri 'http://localhost:11434/api/tags' -TimeoutSec 5).models | ForEach-Object { $_.name }
-        if ($tags -contains $OllamaModel) {
-            Write-Ok "Ollama is running with $OllamaModel"
-        } else {
-            Write-Note "Model $OllamaModel is missing: run 'ollama pull $OllamaModel'. Until then the agent uses fixed rules."
+        if (-not $ollamaUp -and (Get-Command ollama -ErrorAction SilentlyContinue)) {
+            Start-Process ollama -ArgumentList 'serve' -WindowStyle Hidden
+            Start-Sleep -Seconds 4
+            $ollamaUp = Test-Port '127.0.0.1' 11434 800
         }
-    } else {
-        Write-Note 'Ollama is not running (install it from https://ollama.com). The agent will use fixed rules.'
+        if ($ollamaUp) {
+            $tags = (Invoke-RestMethod -Uri 'http://localhost:11434/api/tags' -TimeoutSec 5).models | ForEach-Object { $_.name }
+            if ($tags -contains $OllamaModel) {
+                Write-Ok "Ollama is running with $OllamaModel"
+            } else {
+                Write-Note "Model $OllamaModel is missing: run 'ollama pull $OllamaModel'. Until then the agent uses fixed rules."
+            }
+        } else {
+            Write-Note 'Ollama is not running (install it from https://ollama.com). The agent will use fixed rules.'
+        }
     }
 
     Write-Step "Waiting for Device B ($ipB)"
     if (-not (Wait-ForPort $ipB 19092 'Redpanda on Device B' 300)) {
         Stop-WithError ("Device B's Redpanda at ${ipB}:19092 is not reachable. Start start-device-B.bat there first, " +
-                        'check both laptops are on the same network, and that Device B accepted the firewall prompt.')
+                        'check the laptops are on the same network, and that Device B accepted the firewall prompt.')
     }
     Write-Ok "Device B's event bus is reachable at ${ipB}:19092"
+    if (-not (Wait-ForPort $ipB 8083 'Node-2 (sign-in) on Device B' 240)) {
+        Write-Note "Node-2 on Device B is not up yet: the nodes here sign in as soon as it is."
+    } else {
+        Write-Ok "Device B's sign-in service (Node-2) is reachable at ${ipB}:8083"
+    }
 
-    Write-Step 'Starting Device A nodes'
-    $env:KAFKA_SERVERS = "${ipB}:19092"
-    Start-Nodes $Nodes['A']
-    Wait-Nodes $Nodes['A'] 240
+    Write-Step "Starting Device $Role nodes"
+    Set-NodeEnvironment $cfg $Role
+    Start-Nodes $myNodes
+    Wait-Nodes $myNodes 240
 }
 
 Show-Cluster $cfg
-$dashboard = "http://${ipB}:8092"
+$dashboardIp = $cfg["DEVICE_$(Get-NodeDevice $cfg 'node-9')_IP"]
+$dashboard = "http://${dashboardIp}:8092"
 Write-Host ''
-Write-Host "  Dashboard (from either laptop): $dashboard" -ForegroundColor Cyan
-Write-Host '  Stop this laptop: stop.bat      Status of both laptops: check-cluster.bat'
+Write-Host "  Dashboard (from any laptop): $dashboard   sign in as officer / officer-pass" -ForegroundColor Cyan
+Write-Host '  Stop this laptop: stop.bat      Status of all laptops: check-cluster.bat'
 if (-not $NoBrowser) { Start-Process $dashboard }
 exit 0
