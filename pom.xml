@@ -19,6 +19,7 @@
 
     <modules>
         <module>common-events</module>
+        <module>common-security</module>
         <module>order-ingestion-service</module>
         <module>account-wallet-service</module>
         <module>matching-engine-service</module>
@@ -40,6 +41,11 @@
             <dependency>
                 <groupId>com.aegis</groupId>
                 <artifactId>common-events</artifactId>
+                <version>1.0.0</version>
+            </dependency>
+            <dependency>
+                <groupId>com.aegis</groupId>
+                <artifactId>common-security</artifactId>
                 <version>1.0.0</version>
             </dependency>
             <dependency>
