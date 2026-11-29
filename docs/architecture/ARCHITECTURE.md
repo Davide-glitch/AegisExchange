@@ -3,7 +3,7 @@
 The complete architecture of AegisExchange: every node, topic, table and flow, the AI agent, and how
 to split the system across **2 and then 3 laptops**.
 
-- **A3 PDF for printing and presenting:** [`AegisExchange_Architecture_A3.pdf`](AegisExchange_Architecture_A3.pdf) (8 sheets)
+- **A3 PDF for printing and presenting:** [`AegisExchange_Architecture_A3.pdf`](AegisExchange_Architecture_A3.pdf) (9 sheets)
 - **Mermaid sources:** [`mermaid/`](mermaid/), one file per diagram. GitHub renders the diagrams below directly.
 - **Rebuild after editing a `.mmd` file:** `python docs/architecture/build_a3.py`. It regenerates the
   PDF and the diagram blocks in this file. `--check` only validates the syntax, and `--preview` also
@@ -19,6 +19,7 @@ to split the system across **2 and then 3 laptops**.
 | 6 | Order lifecycle + AI governance loop |
 | 7 | Event topology + matching failover states + data model |
 | 8 | Full detail: everything in one diagram (zoom in on screen) |
+| 9 | Security: sign-in, token verification on every node, who may do what |
 
 ---
 
@@ -890,7 +891,7 @@ flowchart LR
     NG["Node-0 · Nginx gateway · :8080 · Docker"]
     RP["Redpanda event bus · :19092 · Docker<br/>KAFKA_ADVERTISED_HOST=192.168.43.20"]
     PG[("PostgreSQL · :5432 · Docker")]
-    B2["Node-2 · Wallet SSOT · :8083 → PostgreSQL"]
+    B2["Node-2 · Wallet SSOT + identity provider · :8083 → PostgreSQL<br/>signs RS256 tokens · public keys at /api/auth/jwks"]
     B1A["Node-1A · Ingestion · :8081"]
     B3A["Node-3A · Matching · :8084"]
     B3B["Node-3B · Matching · :8085"]
@@ -910,6 +911,7 @@ flowchart LR
   NG ==>|"/api/surveillance → A:8088"| A5
   NG ==>|"/proposals → A:8089"| A6
   B9 ==>|"audit button → A:8091"| A8
+  A8 -.->|"sign-in + public keys :8083"| B2
 
   classDef devA fill:#fff4e6,stroke:#e8590c,color:#111
   classDef devB fill:#e7f5ff,stroke:#1c7ed6,color:#111
@@ -942,11 +944,15 @@ One script per laptop. Full step-by-step guide: [`../TWO_LAPTOPS.md`](../TWO_LAP
    then Node-2, 1A, 3A, 3B, 4 and 9.
 4. **Then Device A:** `start-device-A.bat`. Checks Ollama and `qwen3:8b`, waits for B's event bus,
    then starts Node-5, 6, 7, 8, 1B and 3C with `KAFKA_SERVERS=<B>:19092`.
-5. Dashboard at `http://<Device B IP>:8092`. `check-cluster.bat` shows all 13 nodes from either laptop.
+5. Dashboard at `http://<Device B IP>:8092`, sign in as `officer` / `officer-pass`.
+   `check-cluster.bat` shows all 13 nodes from either laptop.
 
 Both scripts ask for the two IPs on the first run and keep them in `devices.env` (not committed).
 They also open the needed inbound ports once, local network only (one admin prompt):
-A → 8082, 8086, 8088–8091 · B → 8080, 8081, 8083–8085, 8087, 8092, 19092.
+A → 8082, 8086, 8088–8091 · B → 8080, 8081, 8083–8085, 8087, 8092, 19092. Port 8083 on B
+serves the sign-in and Node-2's public keys, which the nodes on A use to verify tokens. Each
+script also saves the laptop's settings in `node-env.cmd`, so `start-node.bat` restarts a single
+node with the right Kafka and sign-in addresses.
 
 ---
 
@@ -974,7 +980,7 @@ flowchart LR
     NG["Node-0 · Nginx gateway · :8080 · Docker"]
     RP["Redpanda event bus · :19092 · Docker<br/>KAFKA_ADVERTISED_HOST=192.168.43.20"]
     PG[("PostgreSQL · :5432 · Docker")]
-    B2["Node-2 · Wallet SSOT · :8083 → PostgreSQL"]
+    B2["Node-2 · Wallet SSOT + identity provider · :8083 → PostgreSQL<br/>signs RS256 tokens · public keys at /api/auth/jwks"]
     B1A["Node-1A · Ingestion · :8081"]
     B3A["Node-3A · Matching · :8084"]
     B4["Node-4 · Market data · :8087"]
@@ -984,7 +990,7 @@ flowchart LR
     direction TB
     C1B["Node-1B · Ingestion · :8082"]
     C3B["Node-3B · Matching · :8085"]
-    C9["Node-9 · Dashboard · :8092<br/>GATEWAY_URL=http://192.168.43.20:8080<br/>AGENT_URL=http://192.168.43.10:8091"]
+    C9["Node-9 · Dashboard · :8092 · start-device-C.bat<br/>GATEWAY_URL=http://192.168.43.20:8080<br/>AGENT_URL=http://192.168.43.10:8091"]
     RP2["phase 2 (optional): second Redpanda broker<br/>replication factor 2 · survives losing B's broker"]
   end
 
@@ -1003,6 +1009,8 @@ flowchart LR
   C9 ==>|"HTTP → B:8080"| NG
   C9 ==>|"audit → A:8091"| A8
   RP2 -.->|"cluster RPC :33145"| RP
+  A8 -.->|"sign-in + public keys :8083"| B2
+  C9 -.->|"public keys :8083"| B2
 
   classDef devA fill:#fff4e6,stroke:#e8590c,color:#111
   classDef devB fill:#e7f5ff,stroke:#1c7ed6,color:#111
@@ -1030,10 +1038,10 @@ flowchart LR
 - **Ingestion on B and C:** the gateway fails over between machines.
 - **Remaining single point of failure:** Device B's Redpanda, PostgreSQL and gateway. Phase 2
   adds a second Redpanda broker on Device C with replication factor 2.
-- Device C's commands are the same pattern: `set KAFKA_SERVERS=192.168.43.20:19092`,
-  `set GATEWAY_URL=http://192.168.43.20:8080`, `set AGENT_URL=http://192.168.43.10:8091`, then
-  `start-node.bat node-1b`, `node-3b`, `node-9`. On B, point the second ingestion upstream at C
-  (`192.168.43.30:8082`).
+- **Starting it:** `start-device-B.bat` on B, then `start-device-A.bat` on A and
+  `start-device-C.bat` on C. On the first run each script asks for the number of laptops (3) and
+  the IPs. B's gateway then sends the second ingestion upstream to C, and Node-9 on C gets the
+  gateway, agent and sign-in addresses.
 
 ### Cross-device traffic
 
@@ -1043,7 +1051,8 @@ flowchart LR
 | B (Nginx) → A | HTTP `8088`, `8089` | `/api/surveillance` and `/proposals` routes |
 | B (Nginx) → A or C | HTTP `8082` | second ingestion node |
 | Node-9 → B | HTTP `8080` | all dashboard traffic goes through the gateway |
-| Node-9 → A | HTTP `8091` | "Run AI SecOps audit now" button |
+| Node-9 → A | HTTP `8091` | "Run AI audit now" button |
+| A, C → B | HTTP `8083` | sign-in of the agent and MCP server, Node-2's public keys (JWKS, fetched once) |
 | A ↔ A | `11434`, `8090` | Ollama and MCP stay on localhost |
 
 Keep the laptops' clocks synced (Windows time sync on). Surveillance buckets orders by the
@@ -1058,5 +1067,88 @@ timestamp set by the ingestion node.
 | ✅ | `start-device-A.bat` / `start-device-B.bat` (logic in [`scripts/aegis-device.ps1`](../../scripts/aegis-device.ps1)): right nodes and environment per laptop, IPs in `devices.env` |
 | ✅ | Gateway config generated from a template with Device A's IP |
 | ✅ | Inbound firewall rule per device (local subnet only), created on first run |
-| ✅ | `check-cluster.bat`: green/red table of all 13 nodes on both laptops |
-| Next | 3 devices: a Device C role (Node-1B, 3B, 9) and a second Redpanda broker with replication factor 2 |
+| ✅ | `check-cluster.bat`: green/red table of all 13 nodes on all laptops |
+| ✅ | 3 devices: `start-device-C.bat` (Node-1B, 3B, 9); the scripts ask for 2 or 3 laptops |
+| ✅ | `node-env.cmd`: a node restarted with `start-node.bat` rejoins the same multi-laptop cluster |
+| ✅ | Dashboard cluster view: live TCP probes of every node, partition ownership (REBUILD/LIVE) |
+| Optional | A second Redpanda broker on Device C with replication factor 2 (the full Docker mode already runs 3 brokers with RF 3) |
+
+---
+
+## 11. Security: identity, tokens and separation of duties
+
+<!-- mermaid:13-security -->
+```mermaid
+sequenceDiagram
+  autonumber
+  actor U as Officer or trader (browser)
+  participant C as Node-9 console (BFF)
+  participant N as Node-0 gateway
+  participant W as Node-2 wallet + identity provider
+  participant X as Any protected node (1A/1B, 3x, 5, 6, 7, 8)
+  participant M as Machine identities (Node-8 agent, Node-7 MCP)
+
+  Note over W: RSA-2048 signing key kept in PostgreSQL · passwords stored as BCrypt hashes
+  U->>C: POST /dashboard/login (username, password)
+  C->>N: POST /api/auth/login
+  N->>W: forward
+  W->>W: BCrypt check · 5 wrong passwords lock the name for 30 s
+  W-->>C: RS256 JWT · sub, roles, iss aegis-node-2, exp 8 h
+  C-->>U: Set-Cookie AEGIS_SESSION · HttpOnly · SameSite=Strict (scripts never see the token)
+
+  U->>C: GET /dashboard/alerts with the cookie
+  C->>C: verify the token · role OFFICER required
+  C->>N: GET /api/surveillance/alerts · Authorization: Bearer token
+  N->>X: forward
+  opt first token only
+    X->>W: GET /api/auth/jwks
+    W-->>X: public key (kid), cached for good
+  end
+  X->>X: check signature, expiry, issuer and role locally (no call to Node-2)
+  X-->>U: 200 · or 401 missing/invalid token · or 403 wrong role
+
+  M->>W: POST /api/auth/login with its own secret
+  W-->>M: 15-minute AGENT token, renewed automatically
+  M->>X: MCP tools · POST /proposals (AGENT) → PENDING
+  M-xX: POST /proposals/{id}/approve → 403, only an OFFICER token can approve
+```
+<!-- /mermaid -->
+
+**Node-2 is the identity provider.** It owns the accounts, so it also holds the credentials
+(BCrypt hashes in PostgreSQL) and the RSA-2048 signing key. A sign-in returns an **RS256 JWT**
+(`sub` = user, `roles`, `iss = aegis-node-2`, 8 h for people, 15 min for machines).
+
+**Every other node verifies tokens on its own.** `common-security` downloads Node-2's public key
+once from `GET /api/auth/jwks`, caches it, and checks signature, expiry and issuer locally. There is
+no session store and no call to Node-2 per request, so:
+
+- the system stays **stateless and horizontally scalable** (any ingestion node accepts any token);
+- a **Node-2 crash does not stop** surveillance, governance or the console from verifying tokens;
+- only Node-2 can **mint** tokens: a compromised node cannot forge an officer token (asymmetric
+  keys instead of a shared secret).
+
+**Roles and separation of duties**
+
+| | TRADER | OFFICER | AGENT (Node-8 agent, Node-7 MCP server) |
+|---|---|---|---|
+| Place / cancel orders | own account only (userId from the token) | no | no |
+| Wallet | own | any (read) | no |
+| Surveillance alerts, matching status | no | yes | yes |
+| File a proposal | no | yes (lifts) | sanctions only, never lifts |
+| Approve or lift a sanction | no | **yes** | **no** (403) |
+| MCP tools | no | yes | yes |
+| Trigger an AI audit | no | yes | no |
+| Market data | public | public | public |
+
+- **Human-in-the-loop is enforced cryptographically**: the AI's token cannot approve, whatever
+  the model outputs.
+- **No token passthrough** (an anti-pattern in the MCP security guidelines): the MCP server
+  calls Node-5 and Node-6 with its own `mcp-server` identity, and governance records
+  `proposedBy = "secops-agent via mcp-server"` and `approvedBy = officer`.
+- **Browser**: Node-9 keeps the token in an `HttpOnly`, `SameSite=Strict` cookie (the page's
+  scripts never see it), checks the role itself, and forwards it as `Authorization: Bearer`.
+- **Passwords**: BCrypt, five wrong attempts lock a name for 30 s, at most 72 bytes (BCrypt's
+  limit). Demo credentials come from environment variables (`AEGIS_*`), see
+  [DEPLOYMENT.md](../DEPLOYMENT.md#configuration-reference).
+- **Sanctions still apply to valid tokens**: a frozen trader keeps a valid token but gets 403 at
+  ingestion, because enforcement is checked on every order.
