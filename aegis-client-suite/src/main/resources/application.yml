@@ -12,3 +12,16 @@ gateway:
 
 agent:
   url: ${AGENT_URL:http://localhost:8091}
+
+aegis:
+  security:
+    # Node-2, the token issuer: verifies the session cookie's token (JWKS)
+    auth-url: ${AUTH_URL:http://localhost:8083}
+  simulator:
+    # The simulator's bots are ordinary trader accounts with their own password
+    bot-password: ${AEGIS_TRADER_PASSWORD:trader-pass}
+
+# Nodes the dashboard's cluster view probes (id=host:port). The multi-laptop scripts set
+# CLUSTER_NODES to the laptops' IP addresses.
+cluster:
+  nodes: ${CLUSTER_NODES:node-0=localhost:8080,node-1a=localhost:8081,node-1b=localhost:8082,node-2=localhost:8083,node-3a=localhost:8084,node-3b=localhost:8085,node-3c=localhost:8086,node-4=localhost:8087,node-5=localhost:8088,node-6=localhost:8089,node-7=localhost:8090,node-8=localhost:8091,node-9=localhost:8092,redpanda=localhost:19092,postgres=localhost:5432}

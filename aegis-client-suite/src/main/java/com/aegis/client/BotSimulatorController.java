@@ -17,8 +17,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Traffic and attack simulators. Every order goes through the API gateway (Node-0), exactly like
- * a real client, so the attacks exercise ingestion, the wallet, matching and surveillance.
+ * Traffic and attack simulators (compliance officers only). Every order goes through the API
+ * gateway (Node-0) with the bot's own access token, exactly like a real client, so the attacks
+ * exercise authentication, ingestion, the wallet, matching and surveillance.
  */
 @RestController
 @RequestMapping("/simulator")
@@ -27,18 +28,18 @@ public class BotSimulatorController {
 
     public record ManualOrder(String userId, String ticker, String side, BigDecimal price, int quantity) {}
 
-    private final GatewayClient gateway;
+    private final BotFleet bots;
     private final ObjectMapper objectMapper;
 
     @PostMapping("/normal-trades")
     public Map<String, Object> runNormalTrades() {
         List<Integer> statuses = new ArrayList<>();
-        statuses.add(gateway.submitOrder("trader-1", "AAPL", "BUY", new BigDecimal("185.00"), 20).status());
-        statuses.add(gateway.submitOrder("trader-2", "AAPL", "SELL", new BigDecimal("185.00"), 20).status());
-        statuses.add(gateway.submitOrder("trader-1", "NVDA", "BUY", new BigDecimal("130.00"), 15).status());
-        statuses.add(gateway.submitOrder("trader-2", "NVDA", "SELL", new BigDecimal("130.00"), 15).status());
-        statuses.add(gateway.submitOrder("trader-1", "TSLA", "BUY", new BigDecimal("250.00"), 10).status());
-        statuses.add(gateway.submitOrder("trader-2", "TSLA", "SELL", new BigDecimal("250.00"), 10).status());
+        statuses.add(bots.submitOrder("trader-1", "AAPL", "BUY", new BigDecimal("185.00"), 20).status());
+        statuses.add(bots.submitOrder("trader-2", "AAPL", "SELL", new BigDecimal("185.00"), 20).status());
+        statuses.add(bots.submitOrder("trader-1", "NVDA", "BUY", new BigDecimal("130.00"), 15).status());
+        statuses.add(bots.submitOrder("trader-2", "NVDA", "SELL", new BigDecimal("130.00"), 15).status());
+        statuses.add(bots.submitOrder("trader-1", "TSLA", "BUY", new BigDecimal("250.00"), 10).status());
+        statuses.add(bots.submitOrder("trader-2", "TSLA", "SELL", new BigDecimal("250.00"), 10).status());
         return Map.of("scenario", "NORMAL_TRADES", "httpStatuses", statuses);
     }
 
@@ -48,7 +49,7 @@ public class BotSimulatorController {
         List<String> orderIds = new ArrayList<>();
         List<Integer> statuses = new ArrayList<>();
         for (int i = 0; i < 5; i++) {
-            GatewayClient.Response res = gateway.submitOrder("spoofer-bot", "AAPL", "BUY", new BigDecimal("170.00"), 100);
+            GatewayClient.Response res = bots.submitOrder("spoofer-bot", "AAPL", "BUY", new BigDecimal("170.00"), 100);
             statuses.add(res.status());
             String orderId = field(res, "orderId");
             if (orderId != null) {
@@ -58,7 +59,7 @@ public class BotSimulatorController {
         // Give the wallet and the matching engine a moment to rest the orders in the book
         Thread.sleep(800);
         for (String id : orderIds) {
-            statuses.add(gateway.cancelOrder(id, "spoofer-bot", "AAPL").status());
+            statuses.add(bots.cancelOrder("spoofer-bot", id, "AAPL").status());
         }
         return Map.of("scenario", "SPOOFING_ATTACK", "placedAndCancelled", orderIds, "httpStatuses", statuses);
     }
@@ -68,10 +69,10 @@ public class BotSimulatorController {
     public Map<String, Object> runWashTradingRing() {
         List<Integer> statuses = new ArrayList<>();
         for (int i = 0; i < 4; i++) {
-            statuses.add(gateway.submitOrder("wash-bot-a", "MSFT", "BUY", new BigDecimal("420.00"), 10).status());
-            statuses.add(gateway.submitOrder("wash-bot-b", "MSFT", "SELL", new BigDecimal("420.00"), 10).status());
-            statuses.add(gateway.submitOrder("wash-bot-b", "MSFT", "BUY", new BigDecimal("420.00"), 10).status());
-            statuses.add(gateway.submitOrder("wash-bot-a", "MSFT", "SELL", new BigDecimal("420.00"), 10).status());
+            statuses.add(bots.submitOrder("wash-bot-a", "MSFT", "BUY", new BigDecimal("420.00"), 10).status());
+            statuses.add(bots.submitOrder("wash-bot-b", "MSFT", "SELL", new BigDecimal("420.00"), 10).status());
+            statuses.add(bots.submitOrder("wash-bot-b", "MSFT", "BUY", new BigDecimal("420.00"), 10).status());
+            statuses.add(bots.submitOrder("wash-bot-a", "MSFT", "SELL", new BigDecimal("420.00"), 10).status());
         }
         return Map.of("scenario", "WASH_TRADING_RING", "pair", "wash-bot-a <-> wash-bot-b", "httpStatuses", statuses);
     }
@@ -83,21 +84,27 @@ public class BotSimulatorController {
     @PostMapping("/attack/flood")
     public Map<String, Object> runOrderFloodAttack() {
         Map<Integer, Integer> statusCounts = new LinkedHashMap<>();
+        // The first order also signs the bot in, so the other 29 really leave within the same second
+        statusCounts.merge(bots.submitOrder("flood-bot", "GOOGL", "BUY", new BigDecimal("175.00"), 1).status(), 1, Integer::sum);
         try (ExecutorService pool = Executors.newFixedThreadPool(10)) {
             List<CompletableFuture<Integer>> futures = new ArrayList<>();
-            for (int i = 0; i < 30; i++) {
+            for (int i = 0; i < 29; i++) {
                 futures.add(CompletableFuture.supplyAsync(() ->
-                        gateway.submitOrder("flood-bot", "GOOGL", "BUY", new BigDecimal("175.00"), 1).status(), pool));
+                        bots.submitOrder("flood-bot", "GOOGL", "BUY", new BigDecimal("175.00"), 1).status(), pool));
             }
             futures.forEach(f -> statusCounts.merge(f.join(), 1, Integer::sum));
         }
         return Map.of("scenario", "ORDER_FLOOD", "ordersSent", 30, "httpStatusCounts", statusCounts);
     }
 
-    /** Submits one order and returns the gateway's answer as-is (e.g. 403 for a frozen account). */
+    /** Submits one order as a bot and returns the gateway's answer as-is (e.g. 403 for a frozen account). */
     @PostMapping("/order")
     public ResponseEntity<String> submitManualOrder(@RequestBody ManualOrder order) {
-        GatewayClient.Response res = gateway.submitOrder(
+        if (order.userId() == null || !bots.isBot(order.userId())) {
+            return ResponseEntity.badRequest().contentType(MediaType.APPLICATION_JSON)
+                    .body("{\"error\":\"userId must be one of " + String.join(", ", BotFleet.BOTS) + "\"}");
+        }
+        GatewayClient.Response res = bots.submitOrder(
                 order.userId(), order.ticker(), order.side(), order.price(), order.quantity());
         return ResponseEntity.status(res.status()).contentType(MediaType.APPLICATION_JSON).body(res.body());
     }
