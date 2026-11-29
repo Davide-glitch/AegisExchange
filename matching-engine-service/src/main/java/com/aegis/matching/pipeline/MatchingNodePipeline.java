@@ -232,7 +232,13 @@ public class MatchingNodePipeline {
         // Acking a record of a partition this node no longer owns is rejected by the container
         if (task.generation() == rebuildTracker.currentGeneration(task.partition())) {
             task.ack().acknowledge();
+            rebuildTracker.markProcessed(task.partition(), task.offset());
         }
+    }
+
+    /** The in-memory book of a ticker, if this node has received orders for it. */
+    public java.util.Optional<OrderBook> book(String ticker) {
+        return java.util.Optional.ofNullable(orderBooks.get(ticker));
     }
 
     public int getQueueDepth(String ticker) {

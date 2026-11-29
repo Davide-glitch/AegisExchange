@@ -29,6 +29,9 @@ public class PartitionRebuildTracker implements ConsumerAwareRebalanceListener {
 
     private final Map<Integer, Long> liveSwitchOffsets = new ConcurrentHashMap<>();
     private final Map<Integer, AtomicLong> partitionGenerations = new ConcurrentHashMap<>();
+    // For the status endpoint: partitions this node owns now, and the last offset it processed
+    private final Set<Integer> ownedPartitions = ConcurrentHashMap.newKeySet();
+    private final Map<Integer, Long> processedOffsets = new ConcurrentHashMap<>();
 
     @Value("${node.id:node-3a}")
     private String nodeId;
@@ -51,6 +54,8 @@ public class PartitionRebuildTracker implements ConsumerAwareRebalanceListener {
                 long committedOffset = (committed != null) ? committed.offset() : 0L;
                 liveSwitchOffsets.put(tp.partition(), committedOffset);
                 generationOf(tp.partition()).incrementAndGet();
+                processedOffsets.put(tp.partition(), -1L);
+                ownedPartitions.add(tp.partition());
 
                 // Seek to offset 0 to enter REBUILD mode on partition takeover
                 consumer.seekToBeginning(List.of(tp));
@@ -69,10 +74,34 @@ public class PartitionRebuildTracker implements ConsumerAwareRebalanceListener {
         return generationOf(partition).get();
     }
 
+    /** Called by the workers after each record of a partition this node still owns. */
+    public void markProcessed(int partition, long offset) {
+        processedOffsets.merge(partition, offset, Math::max);
+    }
+
+    public Set<Integer> ownedPartitions() {
+        return Set.copyOf(ownedPartitions);
+    }
+
+    /** The first offset processed LIVE (records below it are replayed into the book only). */
+    public long liveSwitchOffset(int partition) {
+        return liveSwitchOffsets.getOrDefault(partition, 0L);
+    }
+
+    public long processedOffset(int partition) {
+        return processedOffsets.getOrDefault(partition, -1L);
+    }
+
+    /** REBUILD while replaying the history a previous owner already processed, then LIVE. */
+    public String stateOf(int partition) {
+        return processedOffset(partition) + 1 >= liveSwitchOffset(partition) ? "LIVE" : "REBUILD";
+    }
+
     private void invalidate(Collection<TopicPartition> partitions) {
         for (TopicPartition tp : partitions) {
             if (Topics.ORDER_ACCEPTED.equals(tp.topic())) {
                 generationOf(tp.partition()).incrementAndGet();
+                ownedPartitions.remove(tp.partition());
             }
         }
     }

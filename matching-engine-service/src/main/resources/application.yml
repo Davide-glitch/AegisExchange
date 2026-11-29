@@ -26,3 +26,8 @@ spring:
         # partitions fail over quickly (heartbeats every 3s keep healthy nodes in the group)
         session.timeout.ms: 10000
         heartbeat.interval.ms: 3000
+
+aegis:
+  security:
+    # Node-2, the token issuer: its public keys verify every request
+    auth-url: ${AUTH_URL:http://localhost:8083}
