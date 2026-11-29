@@ -1,7 +1,8 @@
 # Live lab defense runbook
 
-A script for demonstrating AegisExchange live: normal trading, the four failure scenarios from
-the fault-isolation matrix, and the autonomous SecOps governance loop. Plan about 15 minutes.
+A script for demonstrating AegisExchange live: the cluster, the four failure scenarios from the
+fault-isolation matrix, the autonomous SecOps governance loop and the security model. Plan about
+20 minutes.
 
 ## 0. Before the session
 
@@ -11,22 +12,25 @@ setup.bat       :: rebuild (and optionally download the Ollama model)
 start.bat       :: wait ~40 s, the dashboard opens at http://localhost:8092
 ```
 
-Have these open: the dashboard, the `AEGIS Node-3*` matching windows, and
-<http://localhost:8081/swagger-ui.html> (OpenAPI spec of the ingestion API).
+Sign in as **`officer` / `officer-pass`**: the **compliance console** opens. Keep a second
+browser window (private mode) for **`trader-1` / `trader-pass`**, the **trading desk**.
 
 Every run starts from a clean exchange: the demo traders are re-seeded with 500,000 cash and
-5,000 shares of each ticker.
+5,000 shares of each ticker, and Node-2 generates a new token-signing key.
 
 ## 1. Show the running system
 
-1. Point out the 12 node windows plus the gateway (Node-0) in Docker: 13 nodes.
-2. Click **Run normal trades**. Then show:
-   - **Live quotes** (Node-4, built only from events): volumes for AAPL, NVDA and TSLA.
-   - **Submit an order** panel, wallet of `trader-1` (Node-2, PostgreSQL): cash and shares
-     moved; reserved amounts are back to 0 after settlement.
-3. Explain the path: gateway → ingestion (validation, rate limit, sanctions cache) →
-   `order-requests` → wallet reserves funds → `order-accepted` (partitioned by ticker) →
-   matching node → `execution-events` → wallet settles, replicas update.
+1. **Cluster topology** (top of the console): all 13 nodes plus Redpanda and PostgreSQL, grouped
+   by tier, each with a live TCP probe (green = up, latency in ms). Below it,
+   **Partition ownership**: P0 = AAPL, MSFT · P1 = GOOGL, NVDA · P2 = TSLA, AMD, and which matching
+   node owns each one (LIVE).
+2. In **Scenario control**, run **Normal trading**. Then show:
+   - **Market** (Node-4, built only from events): last price, bid/ask and volume move.
+   - **Account inspector** with `trader-1` (Node-2, PostgreSQL): cash and shares moved; reserved
+     amounts are back to 0 after settlement.
+3. Explain the path: gateway → ingestion (token check, validation, rate limit, sanctions cache) →
+   `order-requests` → wallet reserves funds → `order-accepted` (partitioned by ticker) → matching
+   node → `execution-events` → wallet settles, replicas update.
 
 ## 2. Test 1: kill an ingestion node (Node-1A)
 
@@ -34,71 +38,92 @@ Every run starts from a clean exchange: the demo traders are re-seeded with 500,
 kill-node.bat node-1a
 ```
 
-Click **Run normal trades** again: all orders return 202. Nginx (`max_fails=1`,
-`proxy_next_upstream`) retries on Node-1B, and responses now say `handledByNode: node-1b`.
-Restart with `start-node.bat node-1a`.
+The NODE-1A tile turns red. Run **Normal trading** again: all orders return 202. Nginx
+(`max_fails=1`, `proxy_next_upstream`) retries on Node-1B, and the order ticket shows
+`handled by node-1b`. Restart with `start-node.bat node-1a`.
 
-## 3. Test 2: kill a matching node (Node-3A)
+## 3. Test 2: kill a matching node
 
-1. Check in the matching windows which node owns which partition (`Assigned partition N`).
-   Partitions: **0** = AAPL, MSFT; **1** = GOOGL, NVDA; **2** = TSLA, AMD. Which node owns which
-   partition is decided by the consumer-group coordinator, so check the logs rather than
-   assuming 3A = partition 0.
-2. Place a resting order on a ticker of the node you are about to kill. For example, as
-   `trader-2`: BUY AAPL at 100 × 5. Nothing sells that low, so it stays in the book.
-3. Kill it: `kill-node.bat node-3a` (use the node that owns that partition). Bring it back
-   later with `start-node.bat node-3a`; it rejoins and partitions rebalance again.
-4. Within about 10–15 s a surviving node logs:
-   ```
-   Assigned partition 0 -> entering REBUILD mode up to committed offset N
-   Cleared order book for AAPL before rebuilding partition 0
-   ```
-   It replays `order-accepted` from offset 0 to rebuild the books in memory **without**
-   re-emitting old trades, then continues live.
-5. Thanks to cooperative rebalancing, the other partitions are **not** revoked. NVDA and TSLA keep
-   matching during the failover (their nodes log `Revoked partitions: []`).
-6. As `trader-1`, SELL AAPL at 100 × 5: it fills against the rebuilt resting bid and AAPL
-   volume increases by 5.
+1. In **Partition ownership**, note which node owns P0 (AAPL, MSFT), e.g. `node-3a`.
+2. In the **Order ticket**, as `trader-2`: BUY AAPL at 100 × 5. Nothing sells that low, so it
+   rests in the book.
+3. Kill that node: `kill-node.bat node-3a`. Watch the console: its tile turns red, P0 shows
+   **rebalancing**, then within about 10–15 s another node takes it: first **REBUILD**
+   (replaying `order-accepted` from offset 0 to rebuild the book **without** re-emitting old
+   trades), then **LIVE**.
+4. Thanks to cooperative rebalancing, the other partitions are **not** revoked: their owners stay
+   LIVE the whole time.
+5. As `trader-1`, SELL AAPL at 100 × 5: it fills against the rebuilt resting bid and AAPL volume
+   increases by 5. Bring the node back with `start-node.bat node-3a`; it rejoins as standby or
+   takes a partition back.
 
 ## 4. Test 3: kill a read replica (Node-4 Market Data or Node-5 Surveillance)
 
-1. `kill-node.bat node-4`, then click **Run normal trades**. Orders, matching and wallet
-   settlement continue; only the quotes panel shows "unavailable".
-2. Restart it with `start-node.bat node-4`. It starts with an empty H2 database and replays `order-accepted` + `execution-events` from the beginning, so
-   the quotes include the trades made while it was down.
+1. `kill-node.bat node-4`, then run **Normal trading**. Orders, matching and wallet settlement
+   continue; only the Market panel shows "unavailable".
+2. Restart it with `start-node.bat node-4`. It starts with an empty H2 database and replays
+   `order-accepted` + `execution-events` from the beginning, so the quotes include the trades made
+   while it was down.
 
 ## 5. Test 4: autonomous SecOps loop (Node-8 → MCP Node-7 → Governance Node-6)
 
-1. Click **Spoofing attack**, **Wash-trade ring** and **Order flood**. The surveillance panel
-   shows `spoofer-bot` (5 cancels, 0 fills), the `wash-bot-a ↔ wash-bot-b` ring on MSFT, and
+1. Launch **Spoofing**, **Wash-trade ring** and **Order flood**. The **Surveillance** panel shows
+   `spoofer-bot` (5 cancels, 0 fills), the `wash-bot-a <-> wash-bot-b` ring on MSFT, and
    `flood-bot` at about 30 orders/s.
-2. Click **Run AI SecOps audit now** (or wait for the 60 s schedule). The agent connects to the
-   MCP server (`initialize`, `tools/list`) and hands the tools to `qwen3:8b`. **The model decides**
-   which tools to call: the result's `toolCalls` shows its choices, e.g. the three read tools
-   followed by `propose_enforcement` for each offender, with a reason citing the numbers.
-   Proposals appear as **PENDING**; `summary` is the model's own report. An audit takes roughly
-   10–60 s on a laptop GPU.
-3. Explain the safety design: the model can only *propose*. Code-level guardrails reject any
-   proposal whose target did not appear in this audit's surveillance results (listed under
-   `proposalsRejected`), and nothing is enforced until a human approves. If Ollama is not
-   running, the agent falls back to a fixed rule-based procedure (`mode: RULES`).
-4. Click **Approve & enforce** on `FREEZE_ACCOUNT spoofer-bot` (and `THROTTLE_TRADER flood-bot`).
-   Approval publishes to `enforcement-events`; every ingestion and matching node applies it.
-5. In **Submit an order**, choose `spoofer-bot` and submit: **HTTP 403** "Account is frozen by
-   SecOps Enforcement". Run **Order flood** again: most orders now get **429** (throttled to 2
-   orders/s per ingestion node).
+2. Click **Run AI audit now** (or wait for the 60 s schedule). The agent signs in as
+   `secops-agent`, connects to the MCP server (`initialize`, `tools/list`) and hands the tools to
+   `qwen3:8b`. **The model decides** which tools to call: the AI panel lists its MCP calls, e.g.
+   the three read tools followed by `propose_enforcement` for each offender, with a reason citing
+   the numbers. An audit takes roughly 10–60 s on a laptop GPU.
+3. The **Enforcement queue** shows the proposals as PENDING, with the chain of custody
+   "by secops-agent via mcp-server". Explain the safety design: the model can only *propose*.
+   Code-level guardrails reject any proposal whose target did not appear in this audit's
+   surveillance results, and the agent's token **cannot approve** (see test 5). If Ollama is not
+   running, the agent falls back to a fixed rule-based procedure (`Rules`).
+4. Click **Approve** on `FREEZE ACCOUNT spoofer-bot` (and `THROTTLE TRADER flood-bot`). The row
+   shows "approved officer"; approval publishes to `enforcement-events`, and every ingestion and
+   matching node applies it.
+5. In **Order ticket · simulator bot**, choose `spoofer-bot` and submit: **HTTP 403** "Account is
+   frozen by SecOps Enforcement". Launch **Order flood** again: most orders now get **429**
+   (throttled to 2 orders/s per ingestion node).
+6. Click **Lift** on the approved freeze: it files and approves `UNFREEZE_ACCOUNT`, the original
+   shows LIFTED, and spoofer-bot can trade again.
 
-Optional: show that the MCP server is a standard MCP server by connecting another client to
-`http://localhost:8090/mcp`, e.g. `claude mcp add --transport http aegis http://localhost:8090/mcp`
-or the MCP Inspector.
+## 6. Test 5: security model
+
+Get tokens through the gateway (Windows `cmd`):
+
+```bat
+curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" -d "{\"username\":\"secops-agent\",\"password\":\"node8-agent-7f3a9c2e\"}"
+curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" -d "{\"username\":\"trader-1\",\"password\":\"trader-pass\"}"
+```
+
+| Try | Result |
+|---|---|
+| `curl -s -X POST localhost:8080/api/orders -H "Content-Type: application/json" -d "{\"ticker\":\"AAPL\",\"side\":\"BUY\",\"price\":185,\"quantity\":1}"` (no token) | **401** + `WWW-Authenticate: Bearer` |
+| the same with `-H "Authorization: Bearer <trader-1 token>"` and `\"userId\":\"trader-2\"` in the body | **403** trader-1 may not place orders for trader-2 |
+| `curl -s -X POST localhost:8080/proposals/<id>/approve -H "Authorization: Bearer <agent token>"` | **403** secops-agent (AGENT) may not approve: the AI cannot approve its own proposals |
+| `curl -s localhost:8080/api/surveillance/alerts -H "Authorization: Bearer <trader-1 token>"` | **403**: traders never see surveillance |
+| change one character of a token and call anything | **401** invalid token (RS256 signature) |
+
+Then show in the browser:
+
+- The **trading desk** as `trader-1`: the order ticket only trades on trader-1's own account,
+  "My orders" lists its orders with Cancel, and the compliance console is not reachable (403).
+- **Stateless sessions**: `kill-node.bat node-9`, `start-node.bat node-9`, reload: still signed
+  in, because the session is the signed token in the cookie, not server memory.
+- **Node-2 outage**: `kill-node.bat node-2`. The officer stays signed in; surveillance and
+  approvals keep working, because every node verifies tokens with the public key it already
+  downloaded. Only new sign-ins (and wallet calls) wait for `start-node.bat node-2`.
 
 ## Good to know
 
-- Repeated **normal trades** between `trader-1` and `trader-2` eventually form a "wash ring"
+- Repeated **normal trading** between `trader-1` and `trader-2` eventually forms a "wash ring"
   (≥ 3 trades between the same pair). That's a false positive of the simple heuristic, and a good
   example of why a human approves the proposals.
-- Lift a sanction with the **Lift** button next to an APPROVED proposal: it files and approves
-  `UNFREEZE_ACCOUNT` / `UNTHROTTLE_TRADER` / `RESUME_TICKER` and the original shows as LIFTED.
-  `stop.bat` + `start.bat` gives a completely clean exchange.
-- The surveillance counters and quotes replay from the event log on every restart. Wallet state
-  is in PostgreSQL inside a container without a volume, so `stop.bat` resets it.
+- `stop.bat` + `start.bat` gives a completely clean exchange (new database, new signing key: sign
+  in again).
+- The surveillance counters and quotes replay from the event log on every restart. Wallet state is
+  in PostgreSQL inside a container without a volume, so `stop.bat` resets it.
+- The MCP server is a standard MCP server: connect another client with an officer token, e.g.
+  `claude mcp add --transport http aegis http://localhost:8090/mcp --header "Authorization: Bearer <token>"`.
