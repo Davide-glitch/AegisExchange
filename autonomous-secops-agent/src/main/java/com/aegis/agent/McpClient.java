@@ -1,11 +1,14 @@
 package com.aegis.agent;
 
+import com.aegis.security.ServiceTokenClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 
 import java.time.Duration;
@@ -17,6 +20,9 @@ import java.util.concurrent.atomic.AtomicLong;
  * Minimal Model Context Protocol client (Streamable HTTP transport, JSON responses) used to talk
  * to the AegisExchange MCP server (Node-7). Every tool the agent uses goes through MCP; the agent
  * never calls surveillance or governance directly.
+ *
+ * <p>Every request carries the agent's own access token ({@code secops-agent}, role AGENT): the
+ * agent can read surveillance and file PENDING proposals, but its token cannot approve anything.
  */
 @Component
 public class McpClient {
@@ -31,10 +37,13 @@ public class McpClient {
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
+    private final ServiceTokenClient identity;
     private final String endpoint;
     private final AtomicLong nextId = new AtomicLong(1);
 
-    public McpClient(ObjectMapper objectMapper, @Value("${mcp.server-url:http://localhost:8090}") String serverUrl) {
+    public McpClient(ObjectMapper objectMapper, ServiceTokenClient identity,
+                     @Value("${mcp.server-url:http://localhost:8090}") String serverUrl) {
+        this.identity = identity;
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(20));
@@ -95,16 +104,31 @@ public class McpClient {
 
     private JsonNode post(Map<String, Object> message) {
         try {
-            return restClient.post()
-                    .uri(endpoint)
-                    .contentType(MediaType.APPLICATION_JSON)
-                    .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
-                    .header("MCP-Protocol-Version", PROTOCOL_VERSION)
-                    .body(message)
-                    .retrieve()
-                    .body(JsonNode.class);
+            try {
+                return send(message);
+            } catch (HttpClientErrorException.Unauthorized e) {
+                // Token no longer accepted (e.g. a new cluster): sign in again and retry once
+                identity.invalidate();
+                return send(message);
+            }
+        } catch (IllegalStateException e) {
+            throw new McpException("Agent cannot authenticate: " + e.getMessage());
+        } catch (HttpClientErrorException.Forbidden e) {
+            throw new McpException("MCP server refused the agent's token: " + e.getResponseBodyAsString());
         } catch (Exception e) {
             throw new McpException("MCP server " + endpoint + " unreachable: " + e.getMessage());
         }
+    }
+
+    private JsonNode send(Map<String, Object> message) {
+        return restClient.post()
+                .uri(endpoint)
+                .header(HttpHeaders.AUTHORIZATION, identity.authorizationHeader())
+                .contentType(MediaType.APPLICATION_JSON)
+                .accept(MediaType.APPLICATION_JSON, MediaType.TEXT_EVENT_STREAM)
+                .header("MCP-Protocol-Version", PROTOCOL_VERSION)
+                .body(message)
+                .retrieve()
+                .body(JsonNode.class);
     }
 }

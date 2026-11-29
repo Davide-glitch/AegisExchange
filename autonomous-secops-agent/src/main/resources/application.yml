@@ -33,3 +33,10 @@ agent:
     spoofing-min-ratio: 2.0
     wash-min-trades: 3
     flood-min-velocity: 10
+
+aegis:
+  security:
+    # Node-2, the token issuer: verifies officers' tokens (JWKS) and signs the agent in
+    auth-url: ${AUTH_URL:http://localhost:8083}
+    client-id: secops-agent
+    client-secret: ${AEGIS_AGENT_SECRET:node8-agent-7f3a9c2e}
