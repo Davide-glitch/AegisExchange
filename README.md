@@ -4,7 +4,9 @@ AegisExchange is a distributed stock exchange with an autonomous, AI-assisted se
 loop, built with Java 21 and Spring Boot 3.4.3. It covers distributed order ingestion, a
 single-source-of-truth ledger, parallel price-time-priority matching with failover, event-driven
 read replicas, statistical abuse detection, and human-approved enforcement proposed by an AI agent
-over the Model Context Protocol (MCP).
+over the Model Context Protocol (MCP). Every API is protected by RS256 access tokens that Node-2
+issues and every node verifies on its own, with roles that keep the AI from approving its own
+proposals.
 
 ## Quick start (Windows)
 
@@ -14,8 +16,20 @@ start.bat      :: starts the 13-node cluster and opens the dashboard at http://l
 stop.bat       :: stops everything
 ```
 
-**Two laptops** (your GPU laptop runs the AI, the other runs Docker and the core exchange): run
-`start-device-B.bat` on the Docker laptop, then `start-device-A.bat` on the GPU laptop. See
+Sign in at <http://localhost:8092>:
+
+| Account | Password | Opens |
+|---|---|---|
+| `officer` | `officer-pass` | **Compliance console**: live cluster topology and partition ownership, attack simulator, surveillance, AI audit, approve / lift sanctions |
+| `trader-1` (or `trader-2`) | `trader-pass` | **Trading desk**: order ticket, own wallet and positions, own orders with cancel |
+| *new* | *your choice* | "Open a trader account" on the sign-in page creates a trader with 100,000 in cash |
+
+These are demo credentials; change them with the `AEGIS_*` environment variables
+([configuration reference](docs/DEPLOYMENT.md#configuration-reference)).
+
+**Two or three laptops** (your GPU laptop runs the AI, another runs Docker and the core exchange,
+an optional third runs the edge and the dashboard): run `start-device-B.bat` on the Docker laptop,
+then `start-device-A.bat` on the GPU laptop and `start-device-C.bat` on the third one. See
 [docs/TWO_LAPTOPS.md](docs/TWO_LAPTOPS.md).
 
 `kill-node.bat <id>` and `start-node.bat <id>` kill or restart a single node (for example
@@ -75,14 +89,14 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
 |---|---|---|---|---|
 | **Node-0** | Nginx Reverse Proxy Gateway | `:8080` | Stateless (Docker) | Routing, round-robin load balancing and failover across ingestion nodes |
 | **Node-1A / 1B** | `order-ingestion-service` | `:8081` / `:8082` | In-memory sanctions cache | Edge validation, rate limiting, frozen/throttled/halted checks, publishing to Redpanda |
-| **Node-2** | `account-wallet-service` | `:8083` | PostgreSQL 16 (`:5432`) | Single Source of Truth ledger: balance holds, settlement, deposits, idempotency by `tradeId`, transactional outbox |
-| **Node-3A / 3B / 3C** | `matching-engine-service` | `:8084` / `:8085` / `:8086` | In-memory order books | Per-ticker producer-consumer pipelines, price-time priority, REBUILD/LIVE failover |
+| **Node-2** | `account-wallet-service` | `:8083` | PostgreSQL 16 (`:5432`) | Single Source of Truth ledger: balance holds, settlement, deposits, idempotency by `tradeId`, transactional outbox · **identity provider**: sign-in, BCrypt credentials, RS256 token signing, public keys (JWKS) |
+| **Node-3A / 3B / 3C** | `matching-engine-service` | `:8084` / `:8085` / `:8086` | In-memory order books | Per-ticker producer-consumer pipelines, price-time priority, REBUILD/LIVE failover, partition status endpoint |
 | **Node-4** | `market-data-service` | `:8087` | Embedded H2 | Quote replica (last price, best bid/ask, volume) built from events |
 | **Node-5** | `surveillance-risk-service` | `:8088` | Embedded H2 | Spoofing, wash-trading-ring and order-flooding detection |
 | **Node-6** | `enforcement-governance-service` | `:8089` | Embedded H2 | AI proposals (`PENDING`/`APPROVED`/`LIFTED`), human approval and lifting, publishes `enforcement-events` |
 | **Node-7** | `aegis-mcp-server` | `:8090` | Stateless | MCP server (JSON-RPC 2.0, Streamable HTTP) exposing 4 SecOps tools |
 | **Node-8** | `autonomous-secops-agent` | `:8091` | Stateless | 60 s audit loop: an Ollama model (`qwen3:8b`) chooses the MCP tools and files `PENDING` proposals, within code guardrails |
-| **Node-9** | `aegis-client-suite` | `:8092` | Stateless | Web dashboard and bot simulator (normal, spoofing, wash trading, flooding) |
+| **Node-9** | `aegis-client-suite` | `:8092` | Stateless | Web console behind a sign-in (compliance console + trading desk), bot simulator (normal, spoofing, wash trading, flooding), live cluster monitor |
 
 ---
 
@@ -104,22 +118,57 @@ lifts (`UNFREEZE_ACCOUNT`, `UNTHROTTLE_TRADER`, `RESUME_TICKER`).
 
 ---
 
+## 🔐 Authentication & Authorization
+
+- **Node-2 is the identity provider.** `POST /api/auth/login` checks the BCrypt password hash and
+  returns an **RS256 JWT** (`sub`, `roles`, `iss = aegis-node-2`; 8 h for people, 15 min for
+  machines). Only Node-2 holds the private key, kept in PostgreSQL.
+- **Every node verifies tokens itself** (`common-security` module): it downloads Node-2's public
+  key once from `GET /api/auth/jwks` and checks signature, expiry, issuer and role locally. No
+  session store, no call to Node-2 per request, and a Node-2 crash does not stop the others from
+  verifying tokens.
+- **Roles and separation of duties:** `TRADER` trades on its own account only (the userId comes
+  from the token, never from the request); `OFFICER` (a human) sees surveillance and is the only
+  role that can **approve or lift** a sanction; `AGENT` (the AI agent and the MCP server, each
+  with its own secret) can read surveillance and file PENDING proposals, but gets **403** on
+  approve. Governance records `proposedBy` ("secops-agent via mcp-server") and `approvedBy`.
+- **The MCP server never passes tokens through:** it calls Node-5 and Node-6 with its own
+  identity, as the MCP security guidelines require.
+- **Browser:** Node-9 keeps the token in an `HttpOnly`, `SameSite=Strict` cookie, so the page's
+  scripts never see it. Five wrong passwords lock a username for 30 s.
+- Missing or invalid token → **401** with `WWW-Authenticate: Bearer`; wrong role → **403** with
+  the reason, e.g. `Forbidden: secops-agent (AGENT) may not POST /proposals/prop-1/approve`.
+
+```bat
+:: get an officer token through the gateway, then call any node with it
+curl -s -X POST localhost:8080/api/auth/login -H "Content-Type: application/json" -d "{\"username\":\"officer\",\"password\":\"officer-pass\"}"
+curl -s localhost:8080/api/surveillance/alerts -H "Authorization: Bearer <accessToken>"
+```
+
+---
+
 ## 🌐 HTTP API Catalogue
 
-| Path | Method | Service | Description |
-|---|---|---|---|
-| `/api/orders` | `POST` | ingestion (via gateway) | Submit a limit order |
-| `/api/orders/{orderId}?userId=&ticker=` | `DELETE` | ingestion (via gateway) | Cancel an order |
-| `/api/accounts?userId=` | `POST` | wallet (via gateway) | Create an account |
-| `/api/accounts/me?userId=` | `GET` | wallet (via gateway) | Balances and share holdings (404 if unknown) |
-| `/api/accounts/{userId}/deposit?amount=` | `POST` | wallet (via gateway) | Add cash to an account |
-| `/api/market/quotes` | `GET` | market data (via gateway) | Live quotes and volume |
-| `/api/surveillance/alerts` | `GET` | surveillance (via gateway) | All alerts in one view |
-| `/api/surveillance/spoofing` · `/wash-rings` · `/velocity` | `GET` | surveillance (via gateway) | Individual detectors |
-| `/proposals` | `GET` / `POST` | governance (via gateway) | List or file enforcement proposals |
-| `/proposals/{id}/approve` | `POST` | governance (via gateway) | Approve and publish an enforcement event; approving an `UNFREEZE_ACCOUNT` / `UNTHROTTLE_TRADER` / `RESUME_TICKER` lifts the sanction |
-| `/mcp` | `POST` | MCP server `:8090` | MCP JSON-RPC endpoint (`initialize`, `tools/list`, `tools/call`) |
-| `/api/agent/audit` · `/api/agent/status` | `POST` / `GET` | agent `:8091` | Run an audit now / last audit result |
+| Path | Method | Service | Who | Description |
+|---|---|---|---|---|
+| `/api/auth/login` | `POST` | wallet / identity (via gateway) | anyone | Sign in, returns an access token |
+| `/api/auth/register` | `POST` | wallet / identity (via gateway) | anyone | Open a trader account (100,000 cash, 100 shares of each stock) and sign in |
+| `/api/auth/jwks` | `GET` | wallet / identity (via gateway) | anyone | Public signing keys (JWK Set) |
+| `/api/auth/whoami` | `GET` | wallet / identity (via gateway) | signed in | Who the token belongs to |
+| `/api/orders` | `POST` | ingestion (via gateway) | TRADER | Submit a limit order for yourself |
+| `/api/orders/{orderId}?ticker=` | `DELETE` | ingestion (via gateway) | TRADER | Cancel one of your orders |
+| `/api/accounts?userId=` | `POST` | wallet (via gateway) | OFFICER | Create an account without a login |
+| `/api/accounts/me` | `GET` | wallet (via gateway) | TRADER (own), OFFICER (`?userId=`) | Balances and share holdings (404 if unknown) |
+| `/api/accounts/me/orders` | `GET` | wallet (via gateway) | TRADER (own), OFFICER (`?userId=`) | Last 50 orders: OPEN, FILLED, CANCELLED or REJECTED (with the reason) |
+| `/api/accounts/{userId}/deposit?amount=` | `POST` | wallet (via gateway) | TRADER (own), OFFICER | Add cash to an account |
+| `/api/market/quotes` | `GET` | market data (via gateway) | anyone | Live quotes and volume |
+| `/api/surveillance/alerts` | `GET` | surveillance (via gateway) | OFFICER, AGENT | All alerts in one view |
+| `/api/surveillance/spoofing` · `/wash-rings` · `/velocity` | `GET` | surveillance (via gateway) | OFFICER, AGENT | Individual detectors |
+| `/proposals` | `GET` / `POST` | governance (via gateway) | OFFICER, AGENT | List or file enforcement proposals (lifts: OFFICER only) |
+| `/proposals/{id}/approve` | `POST` | governance (via gateway) | OFFICER | Approve and publish an enforcement event; approving an `UNFREEZE_ACCOUNT` / `UNTHROTTLE_TRADER` / `RESUME_TICKER` lifts the sanction |
+| `/api/matching/status` | `GET` | matching `:8084`–`:8086` | OFFICER, AGENT | Partitions owned, REBUILD/LIVE state, book depth |
+| `/mcp` | `POST` | MCP server `:8090` | AGENT, OFFICER | MCP JSON-RPC endpoint (`initialize`, `tools/list`, `tools/call`) |
+| `/api/agent/audit` · `/api/agent/status` | `POST` / `GET` | agent `:8091` | OFFICER | Run an audit now / last audit result |
 
 Swagger UI is available on the ingestion, wallet, market-data, surveillance and governance nodes
 at `/swagger-ui.html`.
@@ -133,7 +182,8 @@ at `/swagger-ui.html`.
 | `get_order_velocity_anomalies` | read-only | Traders exceeding an orders-per-second threshold |
 | `propose_enforcement` | write | Files a `PENDING` proposal; a human must approve it |
 
-Any MCP client can connect, e.g. `claude mcp add --transport http aegis http://localhost:8090/mcp`.
+Any MCP client can connect with an officer token, e.g.
+`claude mcp add --transport http aegis http://localhost:8090/mcp --header "Authorization: Bearer <token>"`.
 
 ### AI agent (Node-8)
 
@@ -157,3 +207,10 @@ approval. If Ollama is unavailable the agent falls back to a fixed rule-based pr
   (13 containers + 3-broker Redpanda)
 - **Concept 8:** Multi-laptop deployment ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md))
 - **Concept 9:** Live fault-isolation runbook ([docs/DEMO_RUNBOOK.md](docs/DEMO_RUNBOOK.md))
+- **Concept 10:** Security: Node-2 as RS256 identity provider, token verification on every node
+  (`common-security`), roles with separation of duties, HttpOnly session cookie, audit trail
+- **Concept 11:** Compliance console and trading desk (live cluster topology, partition
+  ownership, attack scenarios, AI audit, approvals) and 2- or 3-laptop start scripts
+- **Tests:** 40 automated tests (`mvn test`): order book, partitioner, LLM guardrails, MCP
+  protocol, token issuing and verification (including with Node-2 down), and role checks on
+  ingestion, governance and MCP
