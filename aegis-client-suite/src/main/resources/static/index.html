@@ -185,6 +185,10 @@ tr.clickable { cursor: pointer; }
 .parts .tag { height: 18px; font-size: 9.5px; padding: 0 6px; }
 .topo-foot { display: flex; flex-wrap: wrap; gap: 18px; align-items: center; padding: 10px 14px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--muted); }
 .partition-map { display: flex; gap: 10px; flex-wrap: wrap; }
+.api-links { display: flex; gap: 5px; flex-wrap: wrap; }
+.api-links a { font-family: var(--mono); font-size: 11px; color: var(--text-2); text-decoration: none; border: 1px solid var(--line-2);
+               border-radius: 3px; padding: 1px 7px; }
+.api-links a:hover { color: var(--brass); border-color: var(--brass); }
 .pm { display: flex; align-items: center; gap: 8px; border: 1px solid var(--line-2); border-radius: 4px; padding: 4px 9px; font-family: var(--mono); font-size: 11px; }
 .pm b { color: #eef2f6; } .pm .arrow { color: var(--dim); }
 
@@ -303,7 +307,7 @@ tr.clickable { cursor: pointer; }
         <div class="view-title" id="view-title">Console</div>
         <div class="spacer"></div>
         <div class="health-pill" id="health-pill" title="TCP probes of every node, every 2.5 s"><span class="dot" id="health-dot"></span><span id="health-text">Cluster</span></div>
-        <div class="clock" id="clock">--:--:-- UTC</div>
+        <div class="clock" id="clock" title="Local time of this computer">--:--:--</div>
         <div class="divider"></div>
         <div class="user-chip">
             <div class="avatar" id="avatar">--</div>
@@ -320,6 +324,7 @@ tr.clickable { cursor: pointer; }
             <div class="panel-head"><h3>Cluster topology</h3><div class="meta" id="topo-meta"></div></div>
             <div class="topo" id="topology"></div>
             <div class="topo-foot"><span class="muted">Partition ownership</span><div class="partition-map" id="partition-map"></div><span class="dim" id="host-legend"></span></div>
+            <div class="topo-foot"><span class="muted">OpenAPI docs (Swagger UI)</span><div class="api-links" id="api-links"></div></div>
         </section>
 
         <section class="panel s8">
@@ -533,7 +538,15 @@ function ago(iso) {
     const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
     return s < 60 ? s + 's ago' : s < 3600 ? Math.floor(s / 60) + 'm ago' : Math.floor(s / 3600) + 'h ago';
 }
-const time = iso => iso ? new Date(iso).toISOString().substring(11, 19) : '-';
+// Times are shown in this computer's local time zone (e.g. EET in Romania); the APIs use UTC (ISO-8601)
+const TZ = (() => {
+    try {
+        return new Intl.DateTimeFormat('en-GB', {timeZoneName: 'short'}).formatToParts(new Date())
+            .find(p => p.type === 'timeZoneName').value;
+    } catch (e) { return ''; }
+})();
+const hhmmss = d => d.toLocaleTimeString('en-GB', {hour12: false});
+const time = iso => iso ? hhmmss(new Date(iso)) : '-';
 function toast(title, message, kind) {
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
@@ -628,7 +641,7 @@ function enter(session) {
     $('user-name').textContent = session.displayName || session.userId;
     $('user-role').textContent = officer ? 'Compliance officer' : session.role === 'TRADER' ? 'Trader · ' + session.userId : session.role;
     $('avatar').textContent = (session.displayName || session.userId).split(/[\s-]+/).map(w => w[0]).join('').substring(0, 2).toUpperCase();
-    const foot = `Signed in as ${session.userId} · token ${session.keyId ? 'kid ' + String(session.keyId).substring(0, 10) + '…' : ''} · expires ${time(session.expiresAt)} UTC`;
+    const foot = `Signed in as ${session.userId} · token ${session.keyId ? 'kid ' + String(session.keyId).substring(0, 10) + '…' : ''} · expires ${time(session.expiresAt)} ${TZ}`;
     $('session-foot').textContent = foot;
     $('session-foot-t').textContent = foot;
     document.querySelectorAll('.ticker-select').forEach(s => { s.innerHTML = TICKERS.map(t => `<option>${t}</option>`).join(''); });
@@ -649,7 +662,9 @@ async function tick() {
     } finally { state.ticking = false; }
 }
 
-setInterval(() => { $('clock').textContent = new Date().toISOString().substring(11, 19) + ' UTC'; }, 1000);
+function tickClock() { $('clock').textContent = hhmmss(new Date()) + (TZ ? ' ' + TZ : ''); }
+tickClock();
+setInterval(tickClock, 1000);
 
 // ------------------------------------------------------------------ market
 async function refreshQuotes() {
@@ -751,6 +766,14 @@ function renderTopology(nodes) {
     }).join('');
     render('topology', html);
     render('host-legend', multiHost ? 'Hosts: ' + hosts.map(h => `<span class="host-tag" style="background:${hostColor(h)}">${esc(h)}</span>`).join(' ') : '');
+    // Every node except the gateway serves its OpenAPI document at /swagger-ui.html. In the full Docker
+    // mode the addresses are container names, which the browser can't resolve: use the page's host.
+    render('api-links', nodes.filter(n => /^node-(1|2|3|4|5|6|7|8|9)/.test(n.id)).map(n => {
+        const host = n.address.substring(0, n.address.lastIndexOf(':'));
+        const port = n.address.substring(n.address.lastIndexOf(':') + 1);
+        const reachable = /^(localhost|\d{1,3}(\.\d{1,3}){3})$/.test(host) ? host : location.hostname;
+        return `<a href="http://${esc(reachable)}:${esc(port)}/swagger-ui.html" target="_blank" rel="noopener" title="${esc(NODES[n.id] ? NODES[n.id].name : n.id)}">${esc(n.id.replace('node-', '').toUpperCase())}</a>`;
+    }).join(''));
     const upCount = nodes.filter(n => n.up).length;
     render('topo-meta', `${upCount}/${nodes.length} services reachable`);
 }
