@@ -22,7 +22,7 @@ public class McpSecurityConfig {
     SecurityFilterChain mcpSecurity(HttpSecurity http) throws Exception {
         AegisSecurity.resourceServer(http).authorizeHttpRequests(a -> a
                 .requestMatchers(AegisSecurity.PUBLIC_PATHS).permitAll()
-                .requestMatchers("/mcp").hasAnyRole(AGENT, OFFICER)
+                .requestMatchers("/mcp", "/tools").hasAnyRole(AGENT, OFFICER)
                 .anyRequest().denyAll());
         return http.build();
     }
