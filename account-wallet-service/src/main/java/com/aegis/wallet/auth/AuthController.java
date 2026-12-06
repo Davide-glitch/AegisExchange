@@ -1,5 +1,10 @@
 package com.aegis.wallet.auth;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import com.aegis.security.AegisRoles;
 import com.aegis.security.AegisSecurity;
 import lombok.RequiredArgsConstructor;
@@ -20,16 +25,23 @@ import java.util.Map;
  * through the gateway at {@code /api/auth}, and send the returned token as
  * {@code Authorization: Bearer <token>} to every other node.
  */
+@Tag(name = "Authentication", description = "Sign-in, registration and the public keys that verify every token")
 @RestController
 @RequestMapping("/api/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
-    public record Credentials(String username, String password) {}
+    public record Credentials(@Schema(example = "officer") String username,
+                              @Schema(example = "officer-pass") String password) {}
 
     private final AuthService authService;
     private final TokenService tokenService;
 
+    @Operation(summary = "Sign in and get an access token",
+            description = "Public. Checks the BCrypt password hash and returns an RS256 JWT: accessToken, expiresIn "
+                    + "(seconds: 8 h for people, 15 min for machine identities), role. Five wrong passwords lock the "
+                    + "username for 30 s (429 with Retry-After). Demo accounts: officer / officer-pass, trader-1 / trader-pass.")
+    @SecurityRequirements
     @PostMapping("/login")
     public ResponseEntity<Map<String, Object>> login(@RequestBody(required = false) Credentials credentials) {
         if (credentials == null || credentials.username() == null || credentials.password() == null) {
@@ -46,6 +58,11 @@ public class AuthController {
     }
 
     /** Self-service sign-up of a trader; answers like a successful login (the new trader is signed in). */
+    @Operation(summary = "Open a trader account",
+            description = "Public. Creates a TRADER with 100,000.00 cash and 100 shares of each listed stock and signs "
+                    + "it in (201, same answer as the login). Username: 3-32 lowercase letters, digits or '-'; password: "
+                    + "at least 8 characters. 409 if the name is taken or reserved.")
+    @SecurityRequirements
     @PostMapping("/register")
     public ResponseEntity<Map<String, Object>> register(@RequestBody(required = false) Credentials credentials) {
         if (credentials == null) {
@@ -61,6 +78,10 @@ public class AuthController {
     }
 
     /** Public signing keys (RFC 7517) for the other nodes to verify tokens with. */
+    @Operation(summary = "Public signing keys (JWK Set)",
+            description = "Public. Node-2's RSA public key as an RFC 7517 JWK Set. Every other node downloads it once "
+                    + "and then verifies tokens on its own, even while Node-2 is down.")
+    @SecurityRequirements
     @GetMapping("/jwks")
     public ResponseEntity<Map<String, Object>> jwks() {
         return ResponseEntity.ok()
@@ -69,6 +90,7 @@ public class AuthController {
     }
 
     /** Who the presented token belongs to (handy with curl). */
+    @Operation(summary = "Who the token belongs to", description = "Any signed-in role: userId, roles, issuer and expiry.")
     @GetMapping("/whoami")
     public Map<String, Object> whoAmI(Authentication auth) {
         Map<String, Object> body = new LinkedHashMap<>();

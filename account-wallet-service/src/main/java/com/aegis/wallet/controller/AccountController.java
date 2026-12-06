@@ -1,5 +1,8 @@
 package com.aegis.wallet.controller;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import com.aegis.security.AegisRoles;
 import com.aegis.security.AegisSecurity;
 import com.aegis.wallet.entity.TraderAccount;
@@ -20,6 +23,7 @@ import java.util.Map;
  * Wallet API. Traders only ever see and fund their own account (the userId comes from the access
  * token); compliance officers may look at any account.
  */
+@Tag(name = "Wallet", description = "Cash, shares and order history in the PostgreSQL ledger (single source of truth)")
 @RestController
 @RequestMapping("/api/accounts")
 @RequiredArgsConstructor
@@ -30,6 +34,9 @@ public class AccountController {
     private final WalletOrderRepository orderRepo;
 
     /** Officer only: opens an account without a login (registration is POST /api/auth/register). */
+    @Operation(summary = "Open a ledger account without a login",
+            description = "Role: OFFICER. Creates an account with initialCash (no credentials; self-registration is "
+                    + "POST /api/auth/register). An existing account is returned unchanged.")
     @PostMapping
     public ResponseEntity<TraderAccount> createOrTopUpAccount(
             @RequestParam String userId,
@@ -43,6 +50,9 @@ public class AccountController {
     }
 
     /** The caller's balances and holdings; an officer passes ?userId= to inspect any account. */
+    @Operation(summary = "Balances and share holdings",
+            description = "Role: TRADER for your own account (userId optional, must be yours), or OFFICER for any "
+                    + "account with ?userId=. Available and reserved cash and shares.")
     @GetMapping("/me")
     public ResponseEntity<?> getMyAccount(@RequestParam(required = false) String userId, Authentication auth) {
         ResponseEntity<?> denied = checkAccess(userId, auth);
@@ -56,6 +66,9 @@ public class AccountController {
     }
 
     /** The caller's 50 most recent orders (OPEN, FILLED, CANCELLED or REJECTED), newest first. */
+    @Operation(summary = "Order history",
+            description = "Role: TRADER (own) or OFFICER (?userId=). The 50 most recent orders, newest first: OPEN, "
+                    + "FILLED, CANCELLED, or REJECTED with the wallet's reason (e.g. insufficient cash).")
     @GetMapping("/me/orders")
     public ResponseEntity<?> getMyOrders(@RequestParam(required = false) String userId, Authentication auth) {
         ResponseEntity<?> denied = checkAccess(userId, auth);
@@ -64,6 +77,9 @@ public class AccountController {
     }
 
     /** Adds cash under a row lock, so it can't race with reservations or settlements. */
+    @Operation(summary = "Add cash",
+            description = "Role: TRADER for your own account, or OFFICER. 0 < amount <= 1,000,000. Takes a row lock "
+                    + "(SELECT ... FOR UPDATE), so it never races a reservation or a settlement.")
     @PostMapping("/{userId}/deposit")
     @Transactional
     public ResponseEntity<?> deposit(@PathVariable String userId, @RequestParam BigDecimal amount, Authentication auth) {
