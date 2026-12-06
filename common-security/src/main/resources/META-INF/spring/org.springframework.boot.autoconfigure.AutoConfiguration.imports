@@ -1,1 +1,2 @@
 com.aegis.security.AegisSecurityAutoConfiguration
+com.aegis.security.AegisOpenApiAutoConfiguration

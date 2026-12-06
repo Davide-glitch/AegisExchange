@@ -17,6 +17,9 @@ aegis:
   security:
     # Node-2, the token issuer: verifies the session cookie's token (JWKS)
     auth-url: ${AUTH_URL:http://localhost:8083}
+  openapi:
+    # The console's API is authenticated with the HttpOnly session cookie, not a bearer token
+    auth: cookie
   simulator:
     # The simulator's bots are ordinary trader accounts with their own password
     bot-password: ${AEGIS_TRADER_PASSWORD:trader-pass}
