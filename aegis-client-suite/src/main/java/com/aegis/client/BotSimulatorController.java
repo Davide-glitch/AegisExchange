@@ -1,5 +1,9 @@
 package com.aegis.client;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
@@ -21,16 +25,23 @@ import java.util.concurrent.Executors;
  * gateway (Node-0) with the bot's own access token, exactly like a real client, so the attacks
  * exercise authentication, ingestion, the wallet, matching and surveillance.
  */
+@Tag(name = "Simulator", description = "Bot traders and attack scenarios (role OFFICER); every order goes through the "
+        + "gateway with the bot's own token")
 @RestController
 @RequestMapping("/simulator")
 @RequiredArgsConstructor
 public class BotSimulatorController {
 
-    public record ManualOrder(String userId, String ticker, String side, BigDecimal price, int quantity) {}
+    public record ManualOrder(@Schema(example = "spoofer-bot") String userId,
+                              @Schema(example = "AAPL") String ticker,
+                              @Schema(example = "BUY", allowableValues = {"BUY", "SELL"}) String side,
+                              @Schema(example = "180.00") BigDecimal price,
+                              @Schema(example = "1") int quantity) {}
 
     private final BotFleet bots;
     private final ObjectMapper objectMapper;
 
+    @Operation(summary = "Normal trading", description = "Role: OFFICER. trader-1 and trader-2 cross AAPL, NVDA and TSLA.")
     @PostMapping("/normal-trades")
     public Map<String, Object> runNormalTrades() {
         List<Integer> statuses = new ArrayList<>();
@@ -44,6 +55,8 @@ public class BotSimulatorController {
     }
 
     /** Spoofing: large bids well below the market to fake demand, cancelled before they can fill. */
+    @Operation(summary = "Spoofing attack",
+            description = "Role: OFFICER. spoofer-bot rests 5 large AAPL bids below the market, then cancels them.")
     @PostMapping("/attack/spoofing")
     public Map<String, Object> runSpoofingAttack() throws InterruptedException {
         List<String> orderIds = new ArrayList<>();
@@ -65,6 +78,7 @@ public class BotSimulatorController {
     }
 
     /** Wash trading: two colluding accounts repeatedly trade the same shares back and forth. */
+    @Operation(summary = "Wash-trade ring", description = "Role: OFFICER. wash-bot-a and wash-bot-b trade MSFT back and forth.")
     @PostMapping("/attack/wash-trading")
     public Map<String, Object> runWashTradingRing() {
         List<Integer> statuses = new ArrayList<>();
@@ -81,6 +95,7 @@ public class BotSimulatorController {
      * Order flooding: 30 orders fired concurrently so they land within the same second.
      * Sent one by one they could straddle a second boundary and stay under the threshold of 10/s.
      */
+    @Operation(summary = "Order flood", description = "Role: OFFICER. flood-bot sends 30 GOOGL orders within one second.")
     @PostMapping("/attack/flood")
     public Map<String, Object> runOrderFloodAttack() {
         Map<Integer, Integer> statusCounts = new LinkedHashMap<>();
@@ -98,6 +113,8 @@ public class BotSimulatorController {
     }
 
     /** Submits one order as a bot and returns the gateway's answer as-is (e.g. 403 for a frozen account). */
+    @Operation(summary = "One order as a bot",
+            description = "Role: OFFICER. Returns the gateway's real answer, e.g. 403 for a frozen bot.")
     @PostMapping("/order")
     public ResponseEntity<String> submitManualOrder(@RequestBody ManualOrder order) {
         if (order.userId() == null || !bots.isBot(order.userId())) {

@@ -1,5 +1,10 @@
 package com.aegis.client;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import com.aegis.security.AegisRoles;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -25,6 +30,7 @@ import java.util.Map;
  * sees the token (so an injected script cannot steal it), and other sites cannot make the browser
  * send it.
  */
+@Tag(name = "Console session", description = "Sign-in with an HttpOnly cookie (the page never sees the token)")
 @RestController
 @RequestMapping("/dashboard")
 @RequiredArgsConstructor
@@ -32,28 +38,38 @@ public class SessionController {
 
     public static final String COOKIE = "AEGIS_SESSION";
 
-    public record Credentials(String username, String password) {}
+    public record Credentials(@Schema(example = "officer") String username,
+                              @Schema(example = "officer-pass") String password) {}
 
     private final GatewayClient gateway;
     private final ObjectMapper objectMapper;
 
+    @Operation(summary = "Sign in to the console",
+            description = "Public. Signs in at Node-2 and stores the access token in the AEGIS_SESSION cookie "
+                    + "(HttpOnly, SameSite=Strict); the answer has the role but never the token.")
+    @SecurityRequirements
     @PostMapping("/login")
     public ResponseEntity<String> login(@RequestBody Credentials credentials) {
         return signIn("/api/auth/login", credentials);
     }
 
     /** Creates a trader account at Node-2 and signs it in. */
+    @Operation(summary = "Open a trader account and sign in", description = "Public. Same rules as POST /api/auth/register on Node-2.")
+    @SecurityRequirements
     @PostMapping("/register")
     public ResponseEntity<String> register(@RequestBody Credentials credentials) {
         return signIn("/api/auth/register", credentials);
     }
 
+    @Operation(summary = "Sign out", description = "Public. Deletes the session cookie.")
+    @SecurityRequirements
     @PostMapping("/logout")
     public ResponseEntity<Void> logout() {
         return ResponseEntity.noContent().header(HttpHeaders.SET_COOKIE, cookie("", Duration.ZERO).toString()).build();
     }
 
     /** Who is signed in, from the verified token. */
+    @Operation(summary = "Who is signed in", description = "Any signed-in role: userId, role, display name and token expiry.")
     @GetMapping("/session")
     public Map<String, Object> session(@AuthenticationPrincipal Jwt jwt) {
         List<String> roles = jwt.getClaimAsStringList(AegisRoles.ROLES_CLAIM);
