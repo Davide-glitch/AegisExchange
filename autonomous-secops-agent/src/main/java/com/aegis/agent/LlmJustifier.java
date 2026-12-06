@@ -38,7 +38,7 @@ public class LlmJustifier {
                         @Value("${llm.model:qwen3:8b}") String model,
                         @Value("${llm.think:false}") boolean think,
                         @Value("${llm.timeout-seconds:120}") int timeoutSeconds,
-                        @Value("${llm.keep-alive:30s}") String keepAlive) {
+                        @Value("${llm.keep-alive:5m}") String keepAlive) {
         SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
         requestFactory.setConnectTimeout(Duration.ofSeconds(3));
         requestFactory.setReadTimeout(Duration.ofSeconds(timeoutSeconds));
