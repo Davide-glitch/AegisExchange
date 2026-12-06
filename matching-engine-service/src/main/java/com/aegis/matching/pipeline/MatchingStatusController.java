@@ -1,5 +1,8 @@
 package com.aegis.matching.pipeline;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import com.aegis.events.TickerPartitioner;
 import com.aegis.matching.book.OrderBook;
 import com.aegis.matching.enforcement.TickerHaltRegistry;
@@ -20,6 +23,7 @@ import java.util.Map;
  * replaying them (REBUILD) or matching new orders (LIVE), and the depth of its order books. The
  * dashboard polls all three matching nodes to show failover as it happens.
  */
+@Tag(name = "Matching", description = "Partition ownership and order-book depth of this matching node")
 @RestController
 @RequestMapping("/api/matching")
 @RequiredArgsConstructor
@@ -38,6 +42,10 @@ public class MatchingStatusController {
     @Value("${node.id:node-3a}")
     private String nodeId;
 
+    @Operation(summary = "Partitions owned and their state",
+            description = "Roles: OFFICER, AGENT. Which order-accepted partitions this node owns (P0 = AAPL, MSFT; "
+                    + "P1 = GOOGL, NVDA; P2 = TSLA, AMD), whether it is replaying their history to rebuild the books "
+                    + "(REBUILD) or matching new orders (LIVE), and the depth of its in-memory order books.")
     @GetMapping("/status")
     public Map<String, Object> status() {
         List<PartitionStatus> partitions = new ArrayList<>();
