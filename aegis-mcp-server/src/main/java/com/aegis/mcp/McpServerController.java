@@ -1,5 +1,8 @@
 package com.aegis.mcp;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,6 +33,7 @@ import java.util.stream.Collectors;
  * {@code claude mcp add --transport http aegis http://localhost:8090/mcp}
  */
 @Slf4j
+@Tag(name = "MCP", description = "Model Context Protocol endpoint and its tool catalogue (roles AGENT and OFFICER)")
 @RestController
 public class McpServerController {
 
@@ -55,6 +59,10 @@ public class McpServerController {
                 .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toSet());
     }
 
+    @Operation(summary = "MCP endpoint (JSON-RPC 2.0, Streamable HTTP)",
+            description = "Roles: AGENT, OFFICER. One JSON-RPC 2.0 message per POST: initialize, tools/list, "
+                    + "tools/call, ping (protocol 2025-06-18). The protocol is specified by MCP "
+                    + "(modelcontextprotocol.io), not by this document.")
     @PostMapping(path = "/mcp", consumes = MediaType.APPLICATION_JSON_VALUE, produces = MediaType.APPLICATION_JSON_VALUE)
     public ResponseEntity<JsonNode> handle(@RequestBody JsonNode message,
                                            @RequestHeader(value = HttpHeaders.ORIGIN, required = false) String origin) {
@@ -102,12 +110,16 @@ public class McpServerController {
         }
     }
 
+    @Operation(summary = "No server-initiated stream",
+            description = "Always 405: this server answers each POST with JSON and offers no SSE stream.")
     @GetMapping("/mcp")
     public ResponseEntity<Void> noServerStream() {
         return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED).header(HttpHeaders.ALLOW, "POST").build();
     }
 
     /** Plain-HTTP convenience for humans (not part of MCP): the tool catalogue. */
+    @Operation(summary = "Tool catalogue",
+            description = "Roles: AGENT, OFFICER. The 4 tools with their JSON Schemas, as tools/list returns them.")
     @GetMapping("/tools")
     public List<Map<String, Object>> listToolsForHumans() {
         return tools.describeTools();
