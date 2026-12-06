@@ -43,6 +43,112 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
 
 ## 🏛️ System Topology & Node Allocation
 
+Every box is a separate process; solid arrows are HTTP, the event bus carries the Kafka topics.
+Source: [`docs/architecture/mermaid/00-system-overview.mmd`](docs/architecture/mermaid/00-system-overview.mmd);
+all diagrams, printable on A3: [`docs/architecture/`](docs/architecture/).
+
+<!-- mermaid:00-system-overview -->
+```mermaid
+flowchart TB
+  subgraph USERS["Users"]
+    direction LR
+    TR(["Traders and trading bots"])
+    OP(["Compliance officer · approves sanctions"])
+    EXT(["External MCP clients · Claude Code · Inspector"])
+  end
+
+  N9["Node-9 · Web console · :8092<br/>sign-in · compliance console · trading desk · bot simulator"]
+  N0["Node-0 · Nginx API gateway · :8080<br/>routing · round-robin · failover"]
+
+  subgraph EDGE["Edge · stateless"]
+    direction LR
+    N1A["Node-1A · Order ingestion · :8081"]
+    N1B["Node-1B · Order ingestion · :8082"]
+  end
+
+  subgraph LEDGER["Single source of truth"]
+    direction LR
+    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox · sign-in, RS256 tokens"]
+    PG[("PostgreSQL 16 · :5432")]
+  end
+
+  BUS[["Redpanda event bus · Kafka API · :19092<br/>order-requests · order-accepted · order-rejected<br/>execution-events · enforcement-events"]]
+
+  subgraph MATCH["Matching cluster · partitions shared · failover ~10 s"]
+    direction LR
+    N3A["Node-3A · :8084"]
+    N3B["Node-3B · :8085"]
+    N3C["Node-3C · :8086"]
+  end
+
+  subgraph READ["Read replicas · rebuilt from events"]
+    direction LR
+    N4["Node-4 · Market data · :8087<br/>quotes · volume"]
+    N5["Node-5 · Surveillance · :8088<br/>spoofing · wash rings · flooding"]
+  end
+
+  subgraph SECOPS["SecOps & AI plane"]
+    direction LR
+    N8["Node-8 · SecOps agent · :8091<br/>the LLM picks the MCP tools"]
+    OLL["Ollama · qwen3:8b · :11434<br/>local GPU · no API key"]
+    N7["Node-7 · MCP server · :8090<br/>4 tools · JSON-RPC"]
+    N6["Node-6 · Governance · :8089<br/>PENDING → APPROVED → LIFTED"]
+  end
+
+  TR --> N9
+  OP --> N9
+  N9 -->|"all HTTP via gateway"| N0
+  N9 -.->|"run audit"| N8
+  EXT -.->|"MCP"| N7
+
+  N0 -->|"/api/orders"| N1A
+  N0 -->|"/api/orders"| N1B
+  N0 -->|"/api/accounts"| N2
+  N0 -->|"/api/market/quotes"| N4
+  N0 -->|"/api/surveillance"| N5
+  N0 -->|"/proposals"| N6
+
+  N1A -->|"order-requests"| BUS
+  N1B -->|"order-requests"| BUS
+  BUS -->|"enforcement-events · sanctions and lifts"| N1A
+  N2 <-->|"requests in · accepted/rejected out · executions in"| BUS
+  N2 -->|"JDBC"| PG
+  BUS <-->|"order-accepted in · execution-events out"| MATCH
+  BUS -->|"accepted · executions"| N4
+  BUS -->|"requests · rejected · executions"| N5
+
+  N8 -->|"chat + tools"| OLL
+  N8 -->|"MCP"| N7
+  N7 -->|"read alerts"| N5
+  N7 -->|"propose"| N6
+  N6 -->|"enforcement-events on approval / lift"| BUS
+
+  classDef user fill:#e8eefc,stroke:#5b7bd5,color:#111
+  classDef gateway fill:#1f6feb,stroke:#0b3d91,color:#fff
+  classDef edge fill:#2b8a3e,stroke:#1b5e20,color:#fff
+  classDef ledger fill:#b02a37,stroke:#6d1a22,color:#fff
+  classDef bus fill:#343a40,stroke:#111,color:#fff
+  classDef matching fill:#e8590c,stroke:#8a3305,color:#fff
+  classDef replica fill:#6741d9,stroke:#3b2585,color:#fff
+  classDef secops fill:#0c8599,stroke:#06505c,color:#fff
+  classDef ai fill:#f59f00,stroke:#8a5a00,color:#111
+  classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
+  class TR,OP,EXT user
+  class N9,N0 gateway
+  class N1A,N1B edge
+  class N2 ledger
+  class PG store
+  class BUS bus
+  class N3A,N3B,N3C matching
+  class N4,N5 replica
+  class N8,N7,N6 secops
+  class OLL ai
+```
+<!-- /mermaid -->
+
+<details>
+<summary>Text version of the topology</summary>
+
 ```
                       +---------------------------------------+
                       |       Node-0: Nginx Gateway           |
@@ -86,6 +192,8 @@ the live defense script. Presentations and architecture PDFs go in [docs/](docs/
                                              |                     +---------------+
                                              v [enforcement-events] -> ingestion & matching nodes
 ```
+
+</details>
 
 | Node | Service | Port | Persistence / Storage | Responsibility |
 |---|---|---|---|---|
@@ -172,8 +280,13 @@ curl -s localhost:8080/api/surveillance/alerts -H "Authorization: Bearer <access
 | `/mcp` | `POST` | MCP server `:8090` | AGENT, OFFICER | MCP JSON-RPC endpoint (`initialize`, `tools/list`, `tools/call`) |
 | `/api/agent/audit` · `/api/agent/status` | `POST` / `GET` | agent `:8091` | OFFICER | Run an audit now / last audit result |
 
-Swagger UI is available on the ingestion, wallet, market-data, surveillance and governance nodes
-at `/swagger-ui.html`.
+**OpenAPI:** every node except the gateway documents its HTTP API as an OpenAPI 3.1 document
+(generated by springdoc) at `/v3/api-docs`, with Swagger UI at `/swagger-ui.html`, for example
+<http://localhost:8083/swagger-ui.html>. Each document has a title and description of the node, a
+summary and the required role on every operation, example request bodies, the 401/403 answers, and
+the login as a security scheme: click **Authorize**, paste an `accessToken` from
+`POST /api/auth/login`, then **Try it out**. The console's topology panel links to all 12. The
+MCP protocol on `/mcp` is specified by MCP itself rather than OpenAPI.
 
 ### MCP tools (Node-7)
 
@@ -195,6 +308,10 @@ propose. Guardrails in code reject proposals for targets that are not in this au
 results, prevent duplicates and limit the number of steps; every proposal still needs human
 approval. If Ollama is unavailable the agent falls back to a fixed rule-based procedure.
 
+The start scripts load the model onto the GPU before the Java nodes start (while RAM is still free),
+and the agent keeps it loaded for 5 minutes after each audit (`LLM_KEEP_ALIVE`), so audits don't
+reload the 5 GB model. Loaded, it uses about 6 GB of GPU memory but only about 0.6 GB of RAM.
+
 ---
 
 ## 🛠️ Build Roadmap
@@ -212,7 +329,9 @@ approval. If Ollama is unavailable the agent falls back to a fixed rule-based pr
 - **Concept 10:** Security: Node-2 as RS256 identity provider, token verification on every node
   (`common-security`), roles with separation of duties, HttpOnly session cookie, audit trail
 - **Concept 11:** Compliance console and trading desk (live cluster topology, partition
-  ownership, attack scenarios, AI audit, approvals) and 2- or 3-laptop start scripts
-- **Tests:** 40 automated tests (`mvn test`): order book, partitioner, LLM guardrails, MCP
-  protocol, token issuing and verification (including with Node-2 down), and role checks on
-  ingestion, governance and MCP
+  ownership, attack scenarios, AI audit, approvals) and solo / 2- / 3-laptop start scripts
+- **Concept 12:** OpenAPI documentation of every HTTP API (security scheme, roles, examples),
+  local time in the console, AI model warm-up, verified full Docker deployment
+- **Tests:** 43 automated tests (`mvn test`): order book, partitioner, LLM guardrails, MCP
+  protocol, token issuing and verification (including with Node-2 down), role checks on
+  ingestion, governance and MCP, and the login in the OpenAPI documents
