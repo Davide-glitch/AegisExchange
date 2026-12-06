@@ -381,6 +381,18 @@ function Test-Ollama {
         $tags = (Invoke-RestMethod -Uri 'http://localhost:11434/api/tags' -TimeoutSec 5).models | ForEach-Object { $_.name }
         if ($tags -contains $OllamaModel) {
             Write-Ok "Ollama is running with $OllamaModel"
+            # Load the model onto the GPU now, while RAM is free: loading it later, while the Java
+            # nodes start, can fail on a busy laptop and the first audit then falls back to rules.
+            # num_ctx must match the agent's (OllamaChatClient), or Ollama loads the model again.
+            $warmup = '{"model":"' + $OllamaModel + '","prompt":"","keep_alive":"10m","options":{"num_ctx":8192}}'
+            try {
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                Invoke-RestMethod -Method Post -Uri 'http://localhost:11434/api/generate' -Body $warmup `
+                    -ContentType 'application/json' -TimeoutSec 180 | Out-Null
+                Write-Ok ("$OllamaModel loaded on the GPU (warm-up {0:N0} s)" -f $sw.Elapsed.TotalSeconds)
+            } catch {
+                Write-Note "Could not preload $OllamaModel ($($_.Exception.Message)); the first audit loads it."
+            }
         } else {
             Write-Note "Model $OllamaModel is missing: run 'ollama pull $OllamaModel'. Until then the agent uses fixed rules."
         }
