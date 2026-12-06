@@ -8,5 +8,7 @@ WORKDIR /app
 ARG SERVICE_NAME
 COPY ${SERVICE_NAME}/target/${SERVICE_NAME}-1.0.0.jar /app/app.jar
 
-ENV JAVA_TOOL_OPTIONS="-Xms64m -Xmx256m"
+# Same lean JVM settings as start-node.bat, so 12 node containers fit on a laptop: serial GC,
+# C1-only JIT, smaller code cache, metaspace and thread stacks
+ENV JAVA_TOOL_OPTIONS="-Xms32m -Xmx256m -XX:+UseSerialGC -XX:TieredStopAtLevel=1 -XX:ReservedCodeCacheSize=48m -XX:MaxMetaspaceSize=192m -Xss512k"
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]
