@@ -1,5 +1,9 @@
 package com.aegis.enforcement;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.media.Schema;
+
 import com.aegis.events.EnforcementPayload;
 import com.aegis.events.MessageEnvelope;
 import com.aegis.events.Topics;
@@ -26,6 +30,7 @@ import java.util.concurrent.TimeUnit;
  * them, and only approved proposals are published to enforcement-events.
  */
 @Slf4j
+@Tag(name = "Governance", description = "Enforcement proposals: the AI proposes, a compliance officer approves")
 @RestController
 @RequestMapping("/proposals")
 @RequiredArgsConstructor
@@ -43,11 +48,19 @@ public class EnforcementController {
      * @param requestedBy for machine callers: the identity they act for (the MCP server passes the
      *                    agent that called the tool); recorded in the audit trail only
      */
-    public record ProposalRequest(String targetId, String actionType, String reason, String requestedBy) {}
+    public record ProposalRequest(
+            @Schema(example = "spoofer-bot", description = "userId, or a stock for HALT_TICKER / RESUME_TICKER") String targetId,
+            @Schema(example = "FREEZE_ACCOUNT", allowableValues = {"FREEZE_ACCOUNT", "THROTTLE_TRADER", "HALT_TICKER",
+                    "UNFREEZE_ACCOUNT", "UNTHROTTLE_TRADER", "RESUME_TICKER"}) String actionType,
+            @Schema(example = "Cancel-to-fill ratio 5.0 with 5 cancels and no fills") String reason,
+            @Schema(description = "Machine callers only: the identity they act for (audit trail)", nullable = true) String requestedBy) {}
 
     private final ProposalRepository proposalRepo;
     private final KafkaTemplate<String, Object> kafkaTemplate;
 
+    @Operation(summary = "List proposals",
+            description = "Roles: OFFICER, AGENT. Newest first, with status (PENDING, APPROVED, LIFTED), proposedBy "
+                    + "and approvedBy (chain of custody).")
     @GetMapping
     public List<ProposalEntity> listProposals() {
         return proposalRepo.findAllByOrderByCreatedAtDesc();
@@ -58,6 +71,10 @@ public class EnforcementController {
      * (pending or approved) is returned instead of creating a duplicate, because the agent
      * re-detects the same anomaly on every audit.
      */
+    @Operation(summary = "File a proposal",
+            description = "Roles: AGENT (sanctions only) or OFFICER (also lifts). Creates a PENDING proposal (201); "
+                    + "nothing is enforced until an officer approves it. A pending or active proposal for the same "
+                    + "target and action is returned instead of a duplicate (200).")
     @PostMapping
     public synchronized ResponseEntity<?> createProposal(@RequestBody ProposalRequest req, Authentication auth) {
         if (req == null || isBlank(req.targetId()) || isBlank(req.actionType())) {
@@ -105,6 +122,10 @@ public class EnforcementController {
      * only after the broker confirmed the event, so a Kafka outage leaves it PENDING (retryable)
      * instead of APPROVED-but-never-enforced. Approving twice does not re-publish.
      */
+    @Operation(summary = "Approve and enforce a proposal",
+            description = "Role: OFFICER only (the AI's AGENT token gets 403). Publishes the proposal to "
+                    + "enforcement-events and marks it APPROVED only after the broker confirmed it (503 and still "
+                    + "PENDING if the event bus is down). Approving a lift marks the original sanction LIFTED.")
     @PostMapping("/{id}/approve")
     public synchronized ResponseEntity<?> approveProposal(@PathVariable String id, Authentication auth) {
         ProposalEntity proposal = proposalRepo.findById(id).orElse(null);
