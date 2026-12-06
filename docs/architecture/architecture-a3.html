@@ -84,7 +84,7 @@ footer { position: absolute; bottom: 3mm; right: 12mm; font-size: 8pt; color: #8
 <li><b>Trading survives losing the AI plane</b>: if A goes down, B keeps ingesting, matching and settling.</li>
 <li><b>Stateful infra in one place</b> (B): Redpanda, PostgreSQL and the wallet sit together; lowest latency for the SSOT.</li>
 <li><b>Redundancy crosses devices</b>: Node-1B and Node-3C run on A, so gateway failover and partition failover happen between laptops.</li>
-<li><b>Memory</b>: A runs 6 JVMs (~0.8 GB) + Ollama; B runs 7 JVMs (~0.9 GB) + Docker (~1.5 GB).</li>
+<li><b>Memory</b> (measured): ~120 MB per JVM. A runs 6 JVMs (~0.7 GB) + Ollama (~0.6 GB RAM, the model sits in 6 GB of VRAM); B runs 6 JVMs (~0.7 GB) + Docker (~0.5 GB).</li>
 </ul>
 <h3>Open inbound ports</h3>
 <table>
@@ -189,11 +189,11 @@ footer { position: absolute; bottom: 3mm; right: 12mm; font-size: 8pt; color: #8
   subgraph USERS["Users"]
     direction LR
     TR(["Traders and trading bots"])
-    OP(["SecOps operator · approves sanctions"])
+    OP(["Compliance officer · approves sanctions"])
     EXT(["External MCP clients · Claude Code · Inspector"])
   end
 
-  N9["Node-9 · Client suite · :8092<br/>dashboard + bot simulator"]
+  N9["Node-9 · Web console · :8092<br/>sign-in · compliance console · trading desk · bot simulator"]
   N0["Node-0 · Nginx API gateway · :8080<br/>routing · round-robin · failover"]
 
   subgraph EDGE["Edge · stateless"]
@@ -204,7 +204,7 @@ footer { position: absolute; bottom: 3mm; right: 12mm; font-size: 8pt; color: #8
 
   subgraph LEDGER["Single source of truth"]
     direction LR
-    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox"]
+    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox · sign-in, RS256 tokens"]
     PG[("PostgreSQL 16 · :5432")]
   end
 
@@ -283,7 +283,7 @@ footer { position: absolute; bottom: 3mm; right: 12mm; font-size: 8pt; color: #8
   subgraph CLIENTS["Clients"]
     direction TB
     BROWSER["Web browser<br/>Trader & SecOps dashboard"]
-    CURL["curl · Swagger UI<br/>OpenAPI on :8081 :8083 :8087 :8088 :8089"]
+    CURL["curl · Swagger UI<br/>OpenAPI on every node :8081 to :8092"]
     EXTMCP["External MCP clients<br/>Claude Code · MCP Inspector"]
     HUMAN(["Human SecOps operator<br/>approves every sanction"])
   end

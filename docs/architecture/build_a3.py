@@ -25,6 +25,7 @@ SRC = HERE / "mermaid"
 HTML_OUT = HERE / "architecture-a3.html"
 PDF_OUT = HERE / "AegisExchange_Architecture_A3.pdf"
 MD = HERE / "ARCHITECTURE.md"
+README = HERE.parent.parent / "README.md"
 MERMAID_CDN = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs"
 # ELK layout engine: a diagram opts in with front matter (config: layout: elk)
 ELK_CDN = "https://cdn.jsdelivr.net/npm/@mermaid-js/layout-elk@0/dist/mermaid-layout-elk.esm.min.mjs"
@@ -75,7 +76,7 @@ PAGES = [
 <li><b>Trading survives losing the AI plane</b>: if A goes down, B keeps ingesting, matching and settling.</li>
 <li><b>Stateful infra in one place</b> (B): Redpanda, PostgreSQL and the wallet sit together; lowest latency for the SSOT.</li>
 <li><b>Redundancy crosses devices</b>: Node-1B and Node-3C run on A, so gateway failover and partition failover happen between laptops.</li>
-<li><b>Memory</b>: A runs 6 JVMs (~0.8 GB) + Ollama; B runs 7 JVMs (~0.9 GB) + Docker (~1.5 GB).</li>
+<li><b>Memory</b> (measured): ~120 MB per JVM. A runs 6 JVMs (~0.7 GB) + Ollama (~0.6 GB RAM, the model sits in 6 GB of VRAM); B runs 6 JVMs (~0.7 GB) + Docker (~0.5 GB).</li>
 </ul>
 <h3>Open inbound ports</h3>
 <table>
@@ -285,8 +286,13 @@ def build_html(sources):
 
 
 def update_markdown(sources):
+    for md in (MD, README):
+        update_markdown_file(md, sources)
+
+
+def update_markdown_file(MD, sources):
     if not MD.exists():
-        print("ARCHITECTURE.md not found, skipped")
+        print(f"{MD.name} not found, skipped")
         return
     text = MD.read_text(encoding="utf-8")
     pattern = re.compile(r"(<!-- mermaid:(?P<name>[\w-]+) -->\n)```mermaid\n.*?\n```(\n<!-- /mermaid -->)", re.S)
@@ -294,12 +300,12 @@ def update_markdown(sources):
     def replace(m):
         name = m.group("name")
         if name not in sources:
-            sys.exit(f"ARCHITECTURE.md references unknown diagram {name}")
+            sys.exit(f"{MD.name} references unknown diagram {name}")
         return f"{m.group(1)}```mermaid\n{sources[name]}\n```{m.group(3)}"
 
     new_text, count = pattern.subn(replace, text)
     MD.write_text(new_text, encoding="utf-8", newline="\n")
-    print(f"refreshed {count} diagram block(s) in ARCHITECTURE.md")
+    print(f"refreshed {count} diagram block(s) in {MD.name}")
 
 
 def find_browser():

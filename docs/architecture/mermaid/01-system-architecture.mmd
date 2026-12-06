@@ -3,7 +3,7 @@ flowchart TB
   subgraph CLIENTS["Clients"]
     direction TB
     BROWSER["Web browser<br/>Trader & SecOps dashboard"]
-    CURL["curl · Swagger UI<br/>OpenAPI on :8081 :8083 :8087 :8088 :8089"]
+    CURL["curl · Swagger UI<br/>OpenAPI on every node :8081 to :8092"]
     EXTMCP["External MCP clients<br/>Claude Code · MCP Inspector"]
     HUMAN(["Human SecOps operator<br/>approves every sanction"])
   end

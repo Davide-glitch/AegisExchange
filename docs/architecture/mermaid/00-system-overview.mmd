@@ -2,11 +2,11 @@ flowchart TB
   subgraph USERS["Users"]
     direction LR
     TR(["Traders and trading bots"])
-    OP(["SecOps operator · approves sanctions"])
+    OP(["Compliance officer · approves sanctions"])
     EXT(["External MCP clients · Claude Code · Inspector"])
   end
 
-  N9["Node-9 · Client suite · :8092<br/>dashboard + bot simulator"]
+  N9["Node-9 · Web console · :8092<br/>sign-in · compliance console · trading desk · bot simulator"]
   N0["Node-0 · Nginx API gateway · :8080<br/>routing · round-robin · failover"]
 
   subgraph EDGE["Edge · stateless"]
@@ -17,7 +17,7 @@ flowchart TB
 
   subgraph LEDGER["Single source of truth"]
     direction LR
-    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox"]
+    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox · sign-in, RS256 tokens"]
     PG[("PostgreSQL 16 · :5432")]
   end
 

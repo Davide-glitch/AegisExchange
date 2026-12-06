@@ -42,11 +42,11 @@ flowchart TB
   subgraph USERS["Users"]
     direction LR
     TR(["Traders and trading bots"])
-    OP(["SecOps operator · approves sanctions"])
+    OP(["Compliance officer · approves sanctions"])
     EXT(["External MCP clients · Claude Code · Inspector"])
   end
 
-  N9["Node-9 · Client suite · :8092<br/>dashboard + bot simulator"]
+  N9["Node-9 · Web console · :8092<br/>sign-in · compliance console · trading desk · bot simulator"]
   N0["Node-0 · Nginx API gateway · :8080<br/>routing · round-robin · failover"]
 
   subgraph EDGE["Edge · stateless"]
@@ -57,7 +57,7 @@ flowchart TB
 
   subgraph LEDGER["Single source of truth"]
     direction LR
-    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox"]
+    N2["Node-2 · Account wallet · :8083<br/>reserve · settle · release · deposit<br/>transactional outbox · sign-in, RS256 tokens"]
     PG[("PostgreSQL 16 · :5432")]
   end
 
@@ -363,7 +363,7 @@ flowchart TB
   subgraph CLIENTS["Clients"]
     direction TB
     BROWSER["Web browser<br/>Trader & SecOps dashboard"]
-    CURL["curl · Swagger UI<br/>OpenAPI on :8081 :8083 :8087 :8088 :8089"]
+    CURL["curl · Swagger UI<br/>OpenAPI on every node :8081 to :8092"]
     EXTMCP["External MCP clients<br/>Claude Code · MCP Inspector"]
     HUMAN(["Human SecOps operator<br/>approves every sanction"])
   end
@@ -843,7 +843,7 @@ erDiagram
 
 | Option | Size | Tool calling | Verdict |
 |---|---|---|---|
-| **`qwen3:8b`** (current default) | 5.2 GB | ✅ + thinking | **Use this.** Runs 100 % on the 8 GB GPU; a full audit takes about 14 s and found all 4 attackers in testing |
+| **`qwen3:8b`** (current default) | 5.2 GB | ✅ + thinking | **Use this.** Runs 100 % on the 8 GB GPU; a full audit takes about 12–20 s and found all 4 attackers in testing |
 | `qwen3:4b` | 2.5 GB | ✅ + thinking | Fallback when memory is tight (set `LLM_MODEL=qwen3:4b`) |
 | `llama3.1:8b` / `qwen2.5:7b` | 4.9 / 4.7 GB | ✅ | Work, but older and no thinking mode |
 | `gpt-oss:20b` | 14 GB | ✅ + thinking | Too big for 8 GB VRAM; would spill into RAM and be slow |
@@ -859,6 +859,12 @@ Why it runs on Device A:
   If only Ollama is unavailable, the agent automatically falls back to fixed rules (`AGENT_MODE=rules`).
 - **Your friend's laptop needs no AI.** Their coding assistant (Antigravity) is a development tool,
   not part of the running system.
+
+**Memory.** Loaded, `qwen3:8b` takes about 6 GB of GPU memory but only about 0.6 GB of RAM
+(measured). The start scripts load it onto the GPU before the Java nodes start, while RAM is still
+free, and the agent keeps it loaded for 5 minutes after each audit (`LLM_KEEP_ALIVE`), longer than
+the 60 s audit interval. Without this, every audit reloaded the 5 GB model, and a reload while the
+nodes were starting could fail and send the first audit to the rules fallback.
 
 If the AI ever has to run on another device, start Ollama there with `OLLAMA_HOST=0.0.0.0:11434` and
 point the agent at it with `LLM_BASE_URL=http://<ip>:11434`. Only do this on a trusted network:
@@ -1151,5 +1157,8 @@ no session store and no call to Node-2 per request, so:
 - **Passwords**: BCrypt, five wrong attempts lock a name for 30 s, at most 72 bytes (BCrypt's
   limit). Demo credentials come from environment variables (`AEGIS_*`), see
   [DEPLOYMENT.md](../DEPLOYMENT.md#configuration-reference).
+- **Documented**: every node's OpenAPI document (Swagger UI at `/swagger-ui.html`) declares the
+  login as a security scheme (Bearer JWT, or the session cookie for Node-9), states the role on
+  every operation, and lists the 401 and 403 answers. The documents themselves are public.
 - **Sanctions still apply to valid tokens**: a frozen trader keeps a valid token but gets 403 at
   ingestion, because enforcement is checked on every order.
