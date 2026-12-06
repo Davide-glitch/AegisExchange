@@ -1,5 +1,11 @@
 package com.aegis.ingestion;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.responses.ApiResponses;
+
 import com.aegis.events.MessageEnvelope;
 import com.aegis.events.OrderPayload;
 import com.aegis.events.TickerPartitioner;
@@ -16,10 +22,19 @@ import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "Orders", description = "Place and cancel limit orders (role TRADER, on your own account only)")
 @RestController
 @RequestMapping("/api/orders")
 @RequiredArgsConstructor
 public class OrderIngestionController {
+
+    @Schema(description = "A limit order. It is placed for the signed-in trader (the token's subject).")
+    public record OrderRequest(
+            @Schema(example = "AAPL", description = "AAPL, MSFT, GOOGL, NVDA, TSLA or AMD") String ticker,
+            @Schema(example = "BUY", allowableValues = {"BUY", "SELL"}) String side,
+            @Schema(example = "185.00", description = "Limit price, > 0") BigDecimal price,
+            @Schema(example = "10", description = "Number of shares, > 0") int quantity,
+            @Schema(description = "Optional; if given it must be the signed-in trader", nullable = true) String userId) {}
 
     private final KafkaTemplate<String, Object> kafkaTemplate;
     private final EnforcementCacheService enforcementCache;
@@ -31,8 +46,19 @@ public class OrderIngestionController {
      * Places an order for the signed-in trader. The userId is the token's subject; a body that
      * names another trader is refused, so nobody can trade on someone else's account.
      */
+    @Operation(summary = "Place a limit order",
+            description = "Role: TRADER. The order is placed for the token's subject; a body naming another trader "
+                    + "gets 403. Checks the syntax and the listed stocks, then the sanctions cache. Accepted orders are "
+                    + "published to the order-requests topic (key = userId); the wallet (Node-2) then reserves cash or "
+                    + "shares, or rejects the order (see GET /api/accounts/me/orders).")
+    @ApiResponses({
+            @ApiResponse(responseCode = "202", description = "Accepted for validation: orderId and the node that handled it"),
+            @ApiResponse(responseCode = "400", description = "Invalid order or unknown stock"),
+            @ApiResponse(responseCode = "403", description = "Account frozen by SecOps, the order names another trader, or the role is not TRADER"),
+            @ApiResponse(responseCode = "429", description = "Rate limit exceeded (throttled trader)"),
+            @ApiResponse(responseCode = "503", description = "Trading halted for the stock, or this node is still loading the sanctions (the gateway retries the other node)")})
     @PostMapping
-    public ResponseEntity<Map<String, Object>> submitNewOrder(@RequestBody OrderPayload body, Authentication auth) {
+    public ResponseEntity<Map<String, Object>> submitNewOrder(@RequestBody OrderRequest body, Authentication auth) {
         String userId = auth.getName();
         if (body.userId() != null && !body.userId().isBlank() && !body.userId().equals(userId)) {
             return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -104,6 +130,10 @@ public class OrderIngestionController {
     }
 
     /** Cancels one of the signed-in trader's orders (the wallet checks that the order is theirs). */
+    @Operation(summary = "Cancel one of your orders",
+            description = "Role: TRADER. 202 means the cancel was requested: the wallet checks that the order is "
+                    + "yours and still open, the matching node removes it from the book, and the wallet releases the "
+                    + "reserved cash or shares. userId is optional and must be your own.")
     @DeleteMapping("/{orderId}")
     public ResponseEntity<Map<String, Object>> cancelOrder(
             @PathVariable String orderId,
