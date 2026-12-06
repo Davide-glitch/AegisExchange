@@ -23,7 +23,10 @@ stop.bat       :: stops all nodes and removes the containers
 - Kill a single node for fault-isolation tests with `kill-node.bat node-3a` (or close its window),
   and bring it back with `start-node.bat node-3a`.
 - `setup.bat` refuses to build while nodes are running, because Windows locks their jars.
-- Memory: about 12 × 300 MB for the JVMs plus about 1.5 GB for Docker.
+- Memory (measured on the 16 GB laptop): the 12 JVMs use about 1.4 GB together (~120 MB each),
+  the Docker containers about 0.3 GB, and Ollama about 0.6 GB of RAM with `qwen3:8b` loaded
+  (the model itself sits in 6 GB of GPU memory). About 2.5 GB in total.
+- API documentation: `http://localhost:<port>/swagger-ui.html` on every node (8081 to 8092).
 
 ## 2. Everything in Docker (13 containers + 3-broker Redpanda)
 
@@ -39,6 +42,8 @@ docker compose -f docker-compose.full.yml down
 - Simulate a crash with `docker kill matching-node-3a`. `docker stop` is a graceful shutdown,
   which hands its partitions over immediately.
 - The agent reaches Ollama on the host through `host.docker.internal:11434`.
+- Memory (measured): the 17 containers use about 2.5 GB together. The first start builds the 9
+  node images (about a minute); `--build` again after `setup.bat` so they contain the new jars.
 - Don't run it at the same time as `start-solo.bat`: both use the same host ports.
 
 ## 3. Several laptops on one network (physical distribution)
@@ -118,6 +123,7 @@ a JDK 21.
 | `SURVEILLANCE_URL`, `ENFORCEMENT_URL` | `http://localhost:8088`, `:8089` | MCP server |
 | `MCP_ALLOWED_ORIGINS` | `http://localhost,http://127.0.0.1` | MCP server (browser origin check) |
 | `MCP_SERVER_URL` | `http://localhost:8090` | agent |
+| `LLM_KEEP_ALIVE` | `5m` | agent: how long Ollama keeps the model loaded after a request (longer than the 60 s audit interval, so audits don't reload it) |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_ENABLED`, `LLM_THINK` | `http://localhost:11434`, `qwen3:8b`, `true`, `false` | agent (Ollama) |
 | `AGENT_MODE`, `AGENT_MAX_STEPS` | `llm`, `8` | agent: `llm` lets the model choose the MCP tools, `rules` uses a fixed procedure |
 | `AGENT_INTERVAL_MS` | `60000` | agent audit period |

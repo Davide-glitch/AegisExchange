@@ -12,6 +12,9 @@ setup.bat       :: rebuild (and optionally download the Ollama model)
 start-solo.bat  :: wait ~40 s, the dashboard opens at http://localhost:8092
 ```
 
+`start-solo.bat` also loads `qwen3:8b` onto the GPU before the nodes start, so the first AI audit
+is fast. Times in the console are your local time (EET in Romania).
+
 Sign in as **`officer` / `officer-pass`**: the **compliance console** opens. Keep a second
 browser window (private mode) for **`trader-1` / `trader-pass`**, the **trading desk**.
 
@@ -115,6 +118,24 @@ Then show in the browser:
 - **Node-2 outage**: `kill-node.bat node-2`. The officer stays signed in; surveillance and
   approvals keep working, because every node verifies tokens with the public key it already
   downloaded. Only new sign-ins (and wallet calls) wait for `start-node.bat node-2`.
+
+## 7. OpenAPI documentation (2 minutes)
+
+Every HTTP API is documented with OpenAPI 3.1 (the requirement "all HTTP APIs except MCP"):
+
+1. In the console's **Cluster topology** panel, the row **OpenAPI docs (Swagger UI)** links to all
+   12 nodes. Click **2** (Node-2, wallet and sign-in).
+2. Point out the title and description of the node, the **Authorize** button, and that every
+   operation has a summary and states the role it needs; protected ones also document 401 and 403.
+3. Open **POST /api/auth/login** → **Try it out**: the example body (`officer` / `officer-pass`)
+   is prefilled → **Execute** → copy the `accessToken`.
+4. **Authorize** → paste the token → **Authorize** → **Close**. Open **GET /api/auth/whoami** →
+   **Try it out** → **Execute**: 200 with `userId: officer`. Swagger sent `Authorization: Bearer …`.
+5. Click **6** (governance): `POST /proposals/{id}/approve` says *Role: OFFICER only (the AI's
+   AGENT token gets 403)*, which is the human-in-the-loop rule, documented.
+
+The console (Node-9) documents its own API too, with the session cookie as its security scheme;
+the MCP server's `/mcp` is documented by the MCP specification.
 
 ## Good to know
 

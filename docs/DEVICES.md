@@ -46,6 +46,27 @@ need Docker. The diagram is sheet 4 of
 One matching node per laptop, and the two ingestion nodes on different laptops: unplug any laptop
 and its partitions and traffic move to the others. Sheet 5 of the PDF shows it.
 
+## Memory: which laptop gets which role
+
+Measured on the 16 GB laptop: each Java node uses about **120 MB** of RAM, the Docker
+infrastructure about **0.3–0.5 GB**, and Ollama about **0.6 GB** with `qwen3:8b` loaded (the model
+itself sits in GPU memory). Add about 3 GB for Windows.
+
+| Setup | Laptop | Role | Runs | AegisExchange needs about |
+|---|---|---|---|---|
+| Solo | 16 GB with the GPU | everything | 12 nodes + Docker + Ollama | 2.5 GB |
+| 2 laptops | 16 GB with the GPU | **A** | 6 nodes + Ollama | 1.3 GB |
+| 2 laptops | 8 GB | **B** | 6 nodes + Docker | 1.2 GB |
+| 3 laptops | 16 GB with the GPU | **A** | 5 nodes + Ollama | 1.2 GB |
+| 3 laptops | 8 GB | **B** | 4 nodes + Docker | 1 GB |
+| 3 laptops | 4 GB | **C** | 3 nodes | 0.4 GB |
+
+- **A** must be the laptop with the GPU (the AI). **B** needs Docker Desktop, which is heavy on a
+  4 GB laptop, so never make the 4 GB laptop B.
+- On the 4 GB laptop, close the browser and open the dashboard from another laptop.
+- Close Steam, chat apps and extra browser tabs before a demo: when Windows runs out of memory, a
+  node dies silently at startup (`check-cluster.bat` shows it).
+
 ## Once, on each laptop
 
 1. `git pull` on `main`.
