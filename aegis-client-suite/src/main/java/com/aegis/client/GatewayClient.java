@@ -64,6 +64,11 @@ public class GatewayClient {
         return send(restClient, method, agentUrl + path, null, token);
     }
 
+    /** An agent call with a JSON body (the officer's chat messages). */
+    public Response agent(HttpMethod method, String path, Object jsonBody, String token) {
+        return send(restClient, method, agentUrl + path, jsonBody, token);
+    }
+
     /** A short-timeout GET straight to a node (e.g. a matching node's status). */
     public Response probe(String url, String token) {
         return send(probeClient, HttpMethod.GET, url, null, token);

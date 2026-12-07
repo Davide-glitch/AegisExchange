@@ -229,6 +229,82 @@ tr.clickable { cursor: pointer; }
 .toast b { display: block; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 3px; }
 @keyframes toastIn { from { transform: translateY(6px); opacity: 0; } }
 .footer { grid-column: span 12; display: flex; justify-content: space-between; color: var(--dim); font-size: 11px; padding: 4px 2px 0; }
+
+/* ---------- AI agent: conversation + live flow ---------- */
+.ai-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(340px, 1fr); }
+@media (max-width: 1280px) { .ai-grid { grid-template-columns: 1fr; } .chat { border-right: 0 !important; border-bottom: 1px solid var(--line); } }
+.chat { display: flex; flex-direction: column; border-right: 1px solid var(--line); min-width: 0; }
+/* height 0 + flex: the log fills whatever height the row has (the side column sets it) and scrolls */
+.chat-log { flex: 1 1 auto; height: 0; min-height: 540px; overflow-y: auto; padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 10px; }
+.chat-welcome { margin: auto 0; padding: 18px 20px; border: 1px dashed var(--line-3); border-radius: 6px; color: var(--text-2); font-size: 12.5px; line-height: 1.65; }
+.chat-welcome b { color: #eef2f6; font-size: 13.5px; }
+.msg { display: flex; flex-direction: column; max-width: 88%; }
+.msg.me { align-self: flex-end; align-items: flex-end; }
+.msg .bubble { padding: 9px 13px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--panel-2); font-size: 13px; line-height: 1.55; word-break: break-word; }
+.msg.me .bubble { background: rgba(201,165,74,.09); border-color: rgba(201,165,74,.38); color: #f1e9d2; }
+.msg.ai .bubble { border-left: 2px solid var(--blue); }
+.msg.err .bubble { border-left-color: var(--red); color: #ffb4ae; }
+.msg-meta { font: 10.5px var(--mono); color: var(--dim); margin-top: 4px; }
+.bubble code { font: 12px var(--mono); color: var(--brass); }
+/* minmax(0, 1fr): a long tool call is cut with an ellipsis instead of widening the whole trace */
+.trace { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin-left: 4px; padding: 2px 0 2px 12px; border-left: 1px dashed var(--line-3); }
+.step { display: flex; align-items: center; gap: 8px; font-size: 11.5px; color: var(--text-2); min-width: 0; }
+.step .what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step .what.wrap { white-space: normal; }
+.step .route { font: 10px var(--mono); color: var(--dim); flex: none; }
+.step .t { margin-left: auto; font: 10.5px var(--mono); color: var(--dim); flex: none; min-width: 44px; text-align: right; }
+.k { font: 700 9.5px var(--mono); letter-spacing: .08em; padding: 1px 6px; border-radius: 3px; border: 1px solid; flex: none; text-transform: uppercase; }
+.k.mcp { color: #c4b5fd; border-color: rgba(167,139,250,.45); background: var(--violet-bg); }
+.k.llm { color: #79b8ff; border-color: rgba(90,162,255,.45); background: var(--blue-bg); }
+.k.tool { color: #e3b341; border-color: rgba(214,162,58,.45); background: var(--amber-bg); }
+.k.guard, .k.err { color: #ff7b72; border-color: rgba(248,81,73,.45); background: var(--red-bg); }
+details.step-d > summary { list-style: none; cursor: pointer; }
+details.step-d > summary::-webkit-details-marker { display: none; }
+details.step-d > summary .more { font: 9.5px var(--mono); color: var(--dim); border: 1px solid var(--line-2); border-radius: 3px; padding: 0 5px; flex: none; }
+details.step-d[open] > summary .more, details.step-d > summary:hover .more { color: var(--brass); border-color: var(--brass); }
+pre.rpc { margin: 6px 0 4px; padding: 8px 10px; background: #05070a; border: 1px solid var(--line); border-radius: 4px; font: 11px/1.5 var(--mono);
+          color: #b6c2cf; max-height: 230px; overflow: auto; white-space: pre-wrap; word-break: break-word; }
+pre.rpc .dir { color: var(--brass); }
+.prop-card { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 3px 0; padding: 8px 10px; border: 1px solid rgba(214,162,58,.35);
+             border-radius: 4px; background: rgba(214,162,58,.05); font-size: 12px; }
+.prop-card .pid { font-family: var(--mono); color: var(--muted); font-size: 11px; }
+.prop-card .grow { flex: 1; }
+.typing { display: flex; align-items: center; gap: 9px; font-size: 11.5px; color: var(--muted); padding: 2px 4px; }
+.typing .dots span { display: inline-block; width: 5px; height: 5px; margin-right: 3px; border-radius: 50%; background: var(--brass); animation: blink 1.2s infinite both; }
+.typing .dots span:nth-child(2) { animation-delay: .2s; } .typing .dots span:nth-child(3) { animation-delay: .4s; }
+@keyframes blink { 0%, 80%, 100% { opacity: .2; } 40% { opacity: 1; } }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 16px 0; border-top: 1px solid var(--line); }
+.chip { height: 26px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 13px; background: transparent; color: var(--text-2); font-size: 11.5px; }
+.chip:hover { border-color: var(--brass); color: var(--brass); }
+.chip.warn:hover { border-color: var(--red); color: #ff7b72; }
+.chip:disabled { opacity: .45; cursor: progress; }
+.chat-form { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; padding: 10px 16px 14px; }
+.chat-form input { height: 38px; font-size: 13.5px; }
+.chat-form .btn { height: 38px; }
+.ai-side { display: flex; flex-direction: column; gap: 16px; padding: 14px; min-width: 0; }
+.flow-box { border: 1px solid var(--line); border-radius: 4px; background: #080b10; padding: 8px; }
+svg.flow { width: 100%; max-width: 560px; height: auto; display: block; margin: 0 auto; }
+svg.flow .fn rect { fill: #0f141b; stroke: var(--line-3); stroke-width: 1; transition: stroke .2s, fill .2s; }
+svg.flow .fn .t1 { fill: #e6edf3; font: 700 10.5px var(--mono); letter-spacing: .03em; }
+svg.flow .fn .t2 { fill: var(--muted); font: 9.5px var(--sans); }
+svg.flow .fn.on rect { stroke: var(--brass); fill: rgba(201,165,74,.12); }
+svg.flow .fn.down rect { stroke: var(--red); fill: rgba(248,81,73,.09); }
+svg.flow .fn.down .t2 { fill: #ff7b72; font-weight: 700; letter-spacing: .1em; }
+svg.flow .fe { fill: none; stroke: #2a3542; stroke-width: 1.6; transition: stroke .2s; }
+svg.flow .fe.on { stroke: var(--brass); stroke-width: 2.2; stroke-dasharray: 6 5; animation: dash .5s linear infinite; }
+svg.flow .fe.human { stroke: rgba(63,185,80,.5); stroke-dasharray: 3 4; }
+svg.flow .fl { fill: var(--dim); font: 9px var(--mono); }
+svg.flow .fl.on { fill: var(--brass); }
+svg.flow .fl.human { fill: rgba(86,211,100,.75); }
+@keyframes dash { to { stroke-dashoffset: -11; } }
+.flow-state { font: 10.5px var(--mono); letter-spacing: .04em; text-transform: none; }
+.tool-list { display: grid; gap: 4px; }
+.tool-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 8px; align-items: center; padding: 5px 9px; border: 1px solid var(--line);
+            border-radius: 4px; font-size: 11.5px; transition: border-color .2s, background .2s; }
+.tool-row .n { font-family: var(--mono); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tool-row .to { font: 10px var(--mono); color: var(--dim); }
+.tool-row .c { font: 10.5px var(--mono); color: var(--muted); min-width: 24px; text-align: right; }
+.tool-row.on { border-color: var(--brass); background: rgba(201,165,74,.08); }
 </style>
 </head>
 <body>
@@ -355,16 +431,71 @@ tr.clickable { cursor: pointer; }
             </div>
         </section>
 
-        <section class="panel s8">
+        <section class="panel s12" id="ai-panel">
+            <div class="panel-head"><h3>AI SecOps agent &middot; conversation</h3>
+                <div class="meta">Node-9 &rarr; Node-8 agent &rarr; MCP server Node-7 &rarr; Node-5 / Node-6 &middot; local model on Ollama</div></div>
+            <div class="ai-grid">
+                <div class="chat">
+                    <div class="chat-log" id="chat-log" aria-live="polite"></div>
+                    <div class="chips" id="chat-chips">
+                        <button class="chip" type="button" data-ask="What can you do, and how do you reach the exchange?">What can you do?</button>
+                        <button class="chip" type="button" data-ask="Is anyone manipulating the market right now?">Any market abuse right now?</button>
+                        <button class="chip" type="button" data-ask="Who is spoofing, and with what numbers?">Who is spoofing?</button>
+                        <button class="chip" type="button" data-ask="Which enforcement proposals are pending, and which are already enforced?">Pending proposals</button>
+                        <button class="chip" type="button" data-ask="Check all three surveillance tools and propose a sanction for every anomaly you find.">Propose sanctions for all anomalies</button>
+                        <button class="chip warn" type="button" data-ask="Freeze trader-1 now.">Freeze trader-1 (no evidence)</button>
+                    </div>
+                    <form class="chat-form" id="chat-form" autocomplete="off">
+                        <input id="chat-input" maxlength="1000" spellcheck="false" placeholder="Ask the agent anything, e.g. who is spoofing right now?" aria-label="Message to the AI agent">
+                        <button class="btn btn-primary" type="submit" id="chat-send">Send</button>
+                        <button class="btn btn-ghost" type="button" id="chat-new" title="Start a new conversation">New chat</button>
+                    </form>
+                </div>
+                <div class="ai-side">
+                    <div>
+                        <div class="tier-label"><span>Live agent flow</span><span class="flow-state muted" id="flow-state">idle</span></div>
+                        <div class="flow-box">
+                            <svg class="flow" id="flow" viewBox="0 0 400 268" role="img" aria-label="Agent flow: console, AI agent, Ollama, MCP server, governance, surveillance">
+                                <path class="fe human" d="M120,24 H40 V224"/>
+                                <text class="fl human" transform="translate(33,198) rotate(-90)">officer approves &#183; via Node-0</text>
+                                <path class="fe" data-f="e-chat" d="M200,44 V82"/>
+                                <text class="fl" data-f="e-chat" x="207" y="67">REST /api/agent/chat</text>
+                                <path class="fe" data-f="e-llm" d="M280,102 H304"/>
+                                <path class="fe" data-f="e-mcp" d="M200,122 V160"/>
+                                <text class="fl" data-f="e-mcp" x="207" y="145">MCP &#183; JSON-RPC tools/call</text>
+                                <path class="fe" data-f="e-n6" d="M168,200 C168,214 79,210 79,224"/>
+                                <path class="fe" data-f="e-n5" d="M232,200 C232,214 321,210 321,224"/>
+                                <g class="fn" data-f="console"><rect x="120" y="4" width="160" height="40" rx="4"/>
+                                    <text class="t1" x="200" y="21" text-anchor="middle">NODE-9 &#183; CONSOLE</text><text class="t2" x="200" y="35" text-anchor="middle">you, the compliance officer</text></g>
+                                <g class="fn" data-f="agent"><rect x="120" y="82" width="160" height="40" rx="4"/>
+                                    <text class="t1" x="200" y="99" text-anchor="middle">NODE-8 &#183; AI AGENT</text><text class="t2" x="200" y="113" text-anchor="middle">tool loop + guardrails</text></g>
+                                <g class="fn" data-f="llm"><rect x="304" y="82" width="92" height="40" rx="4"/>
+                                    <text class="t1" x="350" y="99" text-anchor="middle">OLLAMA</text><text class="t2" x="350" y="113" text-anchor="middle">qwen3:8b &#183; GPU</text></g>
+                                <g class="fn" data-f="mcp"><rect x="120" y="160" width="160" height="40" rx="4"/>
+                                    <text class="t1" x="200" y="177" text-anchor="middle">NODE-7 &#183; MCP SERVER</text><text class="t2" x="200" y="191" text-anchor="middle">5 tools &#183; its own identity</text></g>
+                                <g class="fn" data-f="n6"><rect x="4" y="224" width="150" height="40" rx="4"/>
+                                    <text class="t1" x="79" y="241" text-anchor="middle">NODE-6 &#183; GOVERNANCE</text><text class="t2" x="79" y="255" text-anchor="middle">proposals stay PENDING</text></g>
+                                <g class="fn" data-f="n5"><rect x="246" y="224" width="150" height="40" rx="4"/>
+                                    <text class="t1" x="321" y="241" text-anchor="middle">NODE-5 &#183; SURVEILLANCE</text><text class="t2" x="321" y="255" text-anchor="middle">read-only replica</text></g>
+                            </svg>
+                        </div>
+                    </div>
+                    <div>
+                        <div class="tier-label"><span>MCP tools on Node-7</span><span>found with tools/list</span></div>
+                        <div class="tool-list" id="tool-list"></div>
+                    </div>
+                    <div>
+                        <div class="tier-label"><span>Autonomous audit &middot; every 60 s</span></div>
+                        <button class="btn btn-primary" id="audit-btn" style="width:100%">Run AI audit now</button>
+                        <div id="agent" style="margin-top:12px"></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <section class="panel s12">
             <div class="panel-head"><h3>Enforcement queue</h3><div class="meta">Node-6 governance &middot; approval publishes enforcement-events</div></div>
             <div class="panel-body flush" id="proposals"></div>
-        </section>
-        <section class="panel s4">
-            <div class="panel-head"><h3>AI SecOps agent</h3><div class="meta">Node-8 &rarr; MCP Node-7</div></div>
-            <div class="panel-body">
-                <button class="btn btn-primary" id="audit-btn" style="width:100%">Run AI audit now</button>
-                <div id="agent" style="margin-top:14px"></div>
-            </div>
         </section>
 
         <section class="panel s7">
@@ -524,10 +655,10 @@ function table(rows, cols, opts = {}) {
     return `<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table>`;
 }
 const tag = (text, color) => `<span class="tag ${color || ''}">${esc(text)}</span>`;
-// The model answers in Markdown: escape it, then keep only bold, headings and bullets
+// The model answers in Markdown: escape it, then keep only bold, inline code, headings and bullets
 function md(text) {
     return esc(text).split('\n').filter(l => l.trim() !== '').map(line => {
-        const l = line.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+        const l = line.replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
         if (/^\s*#{1,6}\s/.test(line)) return `<span class="md-h">${l.replace(/^\s*#{1,6}\s*/, '')}</span>`;
         if (/^\s*[-*]\s+/.test(line)) return `<span class="md-li">${l.replace(/^\s*[-*]\s+/, '')}</span>`;
         return l;
@@ -563,6 +694,7 @@ function showLogin(message, info) {
     Object.keys(rendered).forEach(k => { const el = $(k); if (el) el.innerHTML = ''; delete rendered[k]; });
     ['bot-result', 'trade-result'].forEach(id => { $(id).textContent = ''; });
     $('sim-console').innerHTML = '<span class="dim">Scenario output appears here.</span>';
+    chatReset(false);
     state.openPx = {}; state.prevPx = {}; state.quotes = {};
     $('login-error').className = 'form-error' + (info ? ' info' : '');
     $('app-view').hidden = true;
@@ -612,6 +744,7 @@ $('register-form').addEventListener('submit', async ev => {
 });
 
 $('logout').addEventListener('click', async () => {
+    await chatForget();
     try { await post('/dashboard/logout'); } catch (e) { /* offline: still leave */ }
     showLogin('Signed out.', true);
 });
@@ -646,6 +779,7 @@ function enter(session) {
     $('session-foot-t').textContent = foot;
     document.querySelectorAll('.ticker-select').forEach(s => { s.innerHTML = TICKERS.map(t => `<option>${t}</option>`).join(''); });
     if (!officer) { updateTicket(); }
+    else { chatInit(); }
     clearInterval(state.timer);
     tick();
     state.timer = setInterval(tick, 2500);
@@ -736,7 +870,7 @@ async function refreshCluster() {
     $('health-dot').className = 'dot ' + (down === 0 ? 'ok' : 'bad');
     $('health-text').textContent = down === 0 ? `Cluster ${up}/${nodes.length} online` : `${down} offline · ${up}/${nodes.length}`;
     $('health-pill').style.borderColor = down === 0 ? '' : 'rgba(248,81,73,.5)';
-    if (state.session && state.session.role === 'OFFICER') renderTopology(nodes);
+    if (state.session && state.session.role === 'OFFICER') { renderTopology(nodes); updateFlow(); }
 }
 
 function renderTopology(nodes) {
@@ -828,6 +962,7 @@ async function refreshProposals() {
         render('proposals', `<div class="empty">Governance unavailable (${esc(errorOf(r))}).</div>`);
         return;
     }
+    syncProposalCards(r.body);
     render('proposals', table(r.body, [
         {label: 'Proposal', cls: 'id', value: p => p.proposalId},
         {label: 'Action', html: p => tag(p.actionType.replace('_', ' '), ACTION_TAG[p.actionType])},
@@ -844,25 +979,27 @@ async function refreshProposals() {
     ], {empty: 'No proposals yet. Launch an attack, then run the AI audit.'}));
 }
 
-$('proposals').addEventListener('click', async ev => {
+$('proposals').addEventListener('click', ev => {
     const approve = ev.target.closest('button[data-approve]');
     const lift = ev.target.closest('button[data-lift-target]');
-    const btn = approve || lift;
-    if (!btn || btn.disabled) return;
+    if (approve) decide(approve, '/dashboard/proposals/' + encodeURIComponent(approve.dataset.approve) + '/approve', 'Sanction enforced');
+    else if (lift) decide(lift, '/dashboard/sanctions/lift?targetId=' + encodeURIComponent(lift.dataset.liftTarget)
+                              + '&actionType=' + encodeURIComponent(lift.dataset.liftAction), 'Sanction lifted');
+});
+
+// The officer's decision (approve or lift), from the queue or from a proposal the agent filed in the chat
+async function decide(btn, path, title) {
+    if (btn.disabled) return;
     btn.disabled = true;
     try {
-        const r = approve
-            ? await post('/dashboard/proposals/' + encodeURIComponent(approve.dataset.approve) + '/approve')
-            : await post('/dashboard/sanctions/lift?targetId=' + encodeURIComponent(lift.dataset.liftTarget)
-                         + '&actionType=' + encodeURIComponent(lift.dataset.liftAction));
+        const r = await post(path);
         if (r.status === 200) {
-            toast(approve ? 'Sanction enforced' : 'Sanction lifted',
-                `${r.body.actionType} on ${r.body.targetId}, published to enforcement-events.`, 'ok');
-        } else toast('Refused', errorOf(r), 'err');
-    } catch (e) { if (!(e instanceof SessionExpired)) toast('Failed', e.message, 'err'); }
+            toast(title, `${r.body.actionType} on ${r.body.targetId}, published to enforcement-events.`, 'ok');
+        } else { toast('Refused', errorOf(r), 'err'); btn.disabled = false; }
+    } catch (e) { if (!(e instanceof SessionExpired)) { toast('Failed', e.message, 'err'); btn.disabled = false; } }
     delete rendered.proposals;
     refreshProposals();
-});
+}
 
 async function refreshAgent() {
     const r = await api('/dashboard/agent');
@@ -870,6 +1007,10 @@ async function refreshAgent() {
     const a = r.body;
     if (!a) { render('agent', '<div class="empty">No audit yet. The agent audits every 60 s.</div>'); return; }
     const llm = a.mode === 'LLM_AGENT';
+    if (a.model) chat.model = a.model;
+    // The audit fell back to rules because the model could not be used: show Ollama as offline
+    chat.llmDown = !llm && /unavailable/i.test(a.summary || '');
+    updateFlow();
     const dur = a.startedAt && a.finishedAt ? ((new Date(a.finishedAt) - new Date(a.startedAt)) / 1000).toFixed(1) + ' s' : '-';
     render('agent', `<dl class="kv">
         <dt>Mode</dt><dd>${llm ? tag('LLM agent', 'blue') + ' <span class="muted">' + esc(a.model) + ' chooses the MCP tools</span>' : tag('Rules', 'amber') + ' <span class="muted">fixed procedure</span>'}</dd>
@@ -896,6 +1037,299 @@ $('audit-btn').addEventListener('click', async ev => {
     btn.textContent = 'Run AI audit now';
     delete rendered.agent;
     tick();
+});
+
+// ------------------------------------------------------------------ AI agent: conversation
+// The officer writes; Node-8 runs the model's tool loop in the background and records every step,
+// which this page polls and draws: the MCP handshake, the model's choices, each JSON-RPC tools/call
+// with its arguments and result, and what the guardrails blocked.
+const TOOL_ROUTE = {get_spoofing_suspects: 'n5', get_wash_trade_rings: 'n5', get_order_velocity_anomalies: 'n5',
+                    list_proposals: 'n6', propose_enforcement: 'n6'};
+const DEFAULT_TOOLS = Object.keys(TOOL_ROUTE).map(name => ({name, readOnly: name !== 'propose_enforcement'}));
+const FLOW_HEALTH = {console: 'node-9', agent: 'node-8', mcp: 'node-7', n5: 'node-5', n6: 'node-6'};
+const CHAT_KEY = 'aegis-chat';
+const chat = {id: null, seq: 0, busy: false, phase: 'idle', tool: null, sending: false, model: 'qwen3:8b', llmDown: false,
+              tools: DEFAULT_TOOLS, calls: {}, trace: null, timer: null, failures: 0, typing: ''};
+
+const ms = v => v == null ? '' : v < 1000 ? v + ' ms' : (v / 1000).toFixed(1) + ' s';
+function el(tagName, cls, html) { const n = document.createElement(tagName); n.className = cls; n.innerHTML = html; return n; }
+
+function chatReset(forgetOnServer) {
+    if (forgetOnServer) chatForget();
+    clearTimeout(chat.timer);
+    Object.assign(chat, {id: null, seq: 0, busy: false, phase: 'idle', tool: null, sending: false, calls: {}, trace: null, failures: 0, typing: ''});
+    sessionStorage.removeItem(CHAT_KEY);
+    const log = $('chat-log');
+    log.innerHTML = '';
+    log.appendChild(el('div', 'chat-welcome', `<b>Ask the SecOps agent in plain language.</b><br>
+        It answers with the local model on this laptop's GPU and reaches the exchange only through the MCP server (Node-7).
+        Every step shows up here while it happens: the MCP handshake, the tool the model chose, the JSON-RPC call with its
+        result, and anything the guardrails blocked. The agent can file proposals; only you can approve them.`));
+    const typing = el('div', 'typing', '');
+    typing.id = 'chat-typing';
+    typing.hidden = true;
+    log.appendChild(typing);
+    setChatBusy(false);
+    renderTools();
+    updateFlow();
+}
+
+async function chatForget() {
+    if (!chat.id) return;
+    const id = chat.id;
+    try { await api('/dashboard/agent/chat/' + encodeURIComponent(id), {method: 'DELETE'}); } catch (e) { /* best effort */ }
+}
+
+async function chatInit() {
+    const stored = sessionStorage.getItem(CHAT_KEY);
+    chatReset(false);
+    if (stored) {                       // a reload: show the conversation again
+        chat.id = stored;
+        sessionStorage.setItem(CHAT_KEY, stored);
+        await chatPoll();
+    }
+}
+
+async function chatSend(text) {
+    text = (text || '').trim();
+    if (!text || chat.busy || chat.sending) return;
+    chat.sending = true;
+    setChatBusy(true);
+    updateFlow();
+    try {
+        const r = await post('/dashboard/agent/chat', chat.id ? {conversationId: chat.id, message: text} : {message: text});
+        if (r.status === 202 && r.body) {
+            $('chat-input').value = '';
+            chatApply(r.body, true);
+        } else {
+            chatNotice(r.status === 409 ? 'The agent is still answering your previous message.'
+                : `The agent could not take the message (HTTP ${r.status}): ${errorOf(r)}`);
+        }
+    } catch (e) {
+        if (!(e instanceof SessionExpired)) chatNotice('Node-9 is unreachable: ' + e.message);
+    } finally {
+        chat.sending = false;
+        setChatBusy(chat.busy);
+        updateFlow();
+        if (chat.busy) schedulePoll();
+    }
+}
+
+function schedulePoll() { clearTimeout(chat.timer); chat.timer = setTimeout(chatPoll, 600); }
+
+async function chatPoll() {
+    if (!chat.id || !state.session) return;
+    let r;
+    try { r = await api(`/dashboard/agent/chat/${encodeURIComponent(chat.id)}?after=${chat.seq}`); }
+    catch (e) { if (e instanceof SessionExpired) return; r = {status: 0, body: null}; }
+    if (r.status === 200 && r.body) {
+        chat.failures = 0;
+        chatApply(r.body, false);
+    } else if (r.status === 404) {
+        chatReset(false);
+        chatNotice('That conversation is gone (the agent restarted or it expired). Start a new one.');
+        return;
+    } else if (++chat.failures >= 15) {
+        chat.busy = false;
+        setChatBusy(false);
+        renderTyping();
+        updateFlow();
+        chatNotice(`Lost contact with the agent (Node-8): ${errorOf(r)}. The rest of the exchange is unaffected.`);
+        return;
+    }
+    if (chat.busy || r.status !== 200) schedulePoll();
+}
+
+function chatApply(view, sent) {
+    if (view.conversationId && view.conversationId !== chat.id) {
+        chat.id = view.conversationId;
+        sessionStorage.setItem(CHAT_KEY, chat.id);
+    }
+    if (view.model) chat.model = view.model;
+    const log = $('chat-log');
+    const nearBottom = log.scrollHeight - log.scrollTop - log.clientHeight < 120;
+    const fresh = (view.events || []).filter(e => e.seq > chat.seq);
+    if (fresh.length) { const w = log.querySelector('.chat-welcome'); if (w) w.remove(); }
+    fresh.forEach(e => { chat.seq = e.seq; appendEvent(e); });
+    chat.busy = !!view.busy;
+    chat.phase = view.phase || 'idle';
+    chat.tool = view.activeTool || null;
+    setChatBusy(chat.busy || chat.sending);
+    renderTyping();
+    renderTools();
+    updateFlow();
+    if (sent || nearBottom) log.scrollTop = log.scrollHeight;
+}
+
+function appendEvent(e) {
+    const log = $('chat-log'), typing = $('chat-typing');
+    if (e.type === 'user' || e.type === 'answer' || e.type === 'error') {
+        chat.trace = null;
+        if (e.type === 'answer') chat.llmDown = false;
+        if (e.type === 'error' && /language model/i.test(e.text || '')) chat.llmDown = true;
+        log.insertBefore(bubble(e), typing);
+        return;
+    }
+    if (!chat.trace) { chat.trace = el('div', 'trace', ''); log.insertBefore(chat.trace, typing); }
+    chat.trace.appendChild(stepOf(e));
+}
+
+function chatNotice(text) {
+    const log = $('chat-log');
+    chat.trace = null;
+    log.insertBefore(el('div', 'msg ai err', `<div class="bubble">${esc(text)}</div><div class="msg-meta">console · ${hhmmss(new Date())}</div>`), $('chat-typing'));
+    log.scrollTop = log.scrollHeight;
+}
+
+function bubble(e) {
+    if (e.type === 'user') {
+        return el('div', 'msg me', `<div class="bubble">${esc(e.text)}</div><div class="msg-meta">${esc(state.session ? state.session.userId : 'officer')} · ${time(e.at)}</div>`);
+    }
+    if (e.type === 'answer') {
+        return el('div', 'msg ai', `<div class="bubble">${md(e.text)}</div><div class="msg-meta">${esc(chat.model)} via MCP · answered in ${ms(e.millis)} · ${time(e.at)}</div>`);
+    }
+    return el('div', 'msg ai err', `<div class="bubble">${esc(e.text)}</div><div class="msg-meta">Node-8 · ${time(e.at)}</div>`);
+}
+
+function step(cls, label, html, millis, route, wrap) {
+    return el('div', 'step', `<span class="k ${cls}">${esc(label)}</span><span class="what${wrap ? ' wrap' : ''}">${html}</span>`
+        + (route ? `<span class="route">${esc(route)}</span>` : '') + `<span class="t">${ms(millis)}</span>`);
+}
+
+function stepOf(e) {
+    const d = e.data || {};
+    if (e.type === 'mcp') {
+        if (Array.isArray(d.tools) && d.tools.length) chat.tools = d.tools;
+        return step('mcp', 'MCP', `initialize → tools/list: <b>${(d.tools || []).length} tools</b> <span class="dim">· protocol ${esc(d.protocolVersion || '?')}</span>`,
+            e.millis, 'Node-8 → Node-7');
+    }
+    if (e.type === 'decision') {
+        const chose = (d.tools || []).length ? 'chose ' + d.tools.map(t => `<b class="mono">${esc(t)}</b>`).join(', ') : 'wrote the answer';
+        return step('llm', 'LLM', `${esc(chat.model)} ${chose}`, e.millis, 'Node-8 ⇄ Ollama');
+    }
+    if (e.type === 'tool') return toolStep(e);
+    if (e.type === 'check') return step('guard', 'Grounding', esc(e.text || ''), null, 'Node-8', true);
+    return step('mcp', e.type, esc(e.text || ''), e.millis, '');
+}
+
+function toolStep(e) {
+    const d = e.data || {};
+    if (d.kind === 'BLOCKED') {
+        return step('guard', 'Guardrail', `blocked <b class="mono">${esc(d.key)}</b> before it reached MCP: ${esc(d.detail)}`, e.millis, 'Node-8', true);
+    }
+    if (d.request) chat.calls[e.tool] = (chat.calls[e.tool] || 0) + 1;
+    const route = 'Node-7 → ' + (TOOL_ROUTE[e.tool] === 'n6' ? 'Node-6' : 'Node-5');
+    const args = JSON.stringify(d.request ? d.request.params.arguments : (d.modelArguments || {}));
+    const outcome = d.kind === 'READ' ? `<span class="up">${d.rows != null ? d.rows + (d.rows === 1 ? ' row' : ' rows') : 'ok'}</span>`
+        : d.kind === 'PROPOSED' ? '<span class="up">proposal filed</span>'
+        : d.kind === 'ALREADY_PROPOSED' ? '<span class="muted">already proposed</span>'
+        : '<span class="down">failed</span>';
+    const changed = d.readOnly && d.modelArguments && d.request && JSON.stringify(d.modelArguments) !== '{}'
+        && JSON.stringify(d.modelArguments) !== JSON.stringify(d.request.params.arguments)
+        ? `<span class="dir">· the model asked for</span> ${esc(JSON.stringify(d.modelArguments))} <span class="dir">· policy thresholds sent instead</span>\n` : '';
+    const request = d.request ? `<span class="dir">→ request to Node-7</span>\n${esc(JSON.stringify(d.request, null, 1))}\n${changed}` : '';
+    const result = d.result !== undefined ? `<span class="dir">← result${d.truncated ? ' (first rows)' : ''}</span>\n${esc(JSON.stringify(d.result, null, 1))}`
+        : d.detail ? `<span class="dir">← error</span>\n${esc(d.detail)}` : '';
+    const details = document.createElement('details');
+    details.className = 'step-d';
+    details.innerHTML = `<summary class="step"><span class="k ${d.kind === 'ERROR' ? 'err' : 'tool'}">tools/call</span>`
+        + `<span class="what"><b class="mono">${esc(e.tool)}</b> <span class="dim mono">${esc(args)}</span> → ${outcome}</span>`
+        + `<span class="route">${route}</span><span class="t">${ms(e.millis)}</span><span class="more">JSON</span></summary>`
+        + `<pre class="rpc">${request}${result}</pre>`;
+    if (d.kind !== 'PROPOSED' || !d.result || !d.result.proposalId) return details;
+    const wrap = el('div', '', '');
+    wrap.appendChild(details);
+    wrap.appendChild(proposalCard(d.result));
+    return wrap;
+}
+
+function proposalCard(p) {
+    const card = el('div', 'prop-card', `${tag(String(p.actionType || '').replace('_', ' '), ACTION_TAG[p.actionType])}`
+        + `<b class="mono">${esc(p.targetId)}</b><span class="pid">${esc(p.proposalId)}</span><span class="grow"></span>`
+        + `<span class="prop-status">${tag(p.status, STATUS_TAG[p.status])}</span>`
+        + (p.status === 'PENDING' ? `<button class="btn btn-sm btn-ok" data-approve="${esc(p.proposalId)}">Approve</button>` : ''));
+    card.dataset.prop = p.proposalId;
+    card.dataset.status = p.status;
+    return card;
+}
+
+// Proposals the agent filed in the chat follow the governance queue (approved here or in the queue)
+function syncProposalCards(list) {
+    const byId = Object.fromEntries(list.map(p => [p.proposalId, p]));
+    document.querySelectorAll('.prop-card[data-prop]').forEach(card => {
+        const p = byId[card.dataset.prop];
+        if (!p || card.dataset.status === p.status) return;
+        card.dataset.status = p.status;
+        card.querySelector('.prop-status').innerHTML = tag(p.status, STATUS_TAG[p.status])
+            + (p.approvedBy ? ` <span class="muted">by ${esc(p.approvedBy)}</span>` : '');
+        const b = card.querySelector('button[data-approve]');
+        if (b && p.status !== 'PENDING') b.remove();
+    });
+}
+
+function renderTyping() {
+    const t = $('chat-typing');
+    if (!t) return;
+    t.hidden = !chat.busy;
+    const what = !chat.busy ? '' : chat.phase === 'connecting' ? 'Node-8 is opening an MCP session with Node-7'
+        : chat.phase === 'calling' ? `calling <b class="mono">${esc(chat.tool || 'a tool')}</b> over MCP`
+        : chat.phase === 'thinking' ? `${esc(chat.model)} is thinking on the GPU` : 'starting';
+    if (what === chat.typing) return;
+    chat.typing = what;
+    t.innerHTML = what ? `<span class="dots"><span></span><span></span><span></span></span><span>${what}</span>` : '';
+}
+
+function renderTools() {
+    render('tool-list', chat.tools.map(t => {
+        const active = chat.busy && chat.phase === 'calling' && chat.tool === t.name;
+        const n = chat.calls[t.name] || 0;
+        return `<div class="tool-row ${active ? 'on' : ''}" title="${esc(t.title || t.name)}"><span class="n">${esc(t.name)}</span>`
+            + tag(t.readOnly ? 'read' : 'propose', t.readOnly ? 'blue' : 'amber')
+            + `<span class="to">→ ${TOOL_ROUTE[t.name] === 'n6' ? 'Node-6' : 'Node-5'}</span><span class="c" title="calls in this conversation">${n}×</span></div>`;
+    }).join(''));
+}
+
+function setChatBusy(busy) {
+    $('chat-send').disabled = busy;
+    document.querySelectorAll('#chat-chips .chip').forEach(c => { c.disabled = busy; });
+}
+
+// Lights up the components the current step runs through; red when the cluster probe finds them down
+function updateFlow() {
+    const svg = $('flow');
+    if (!svg) return;
+    const on = new Set();
+    const light = (...ids) => ids.forEach(i => on.add(i));
+    if (chat.sending) light('e-chat', 'console', 'agent');
+    if (chat.busy) {
+        if (chat.phase === 'connecting') light('e-mcp', 'agent', 'mcp');
+        else if (chat.phase === 'thinking') light('e-llm', 'agent', 'llm');
+        else if (chat.phase === 'calling') { const t = TOOL_ROUTE[chat.tool] || 'n5'; light('e-mcp', 'e-' + t, 'agent', 'mcp', t); }
+        else light('agent');
+    }
+    svg.querySelectorAll('[data-f]').forEach(n => n.classList.toggle('on', on.has(n.dataset.f)));
+    const up = Object.fromEntries((lastNodes || []).map(n => [n.id, n.up]));
+    svg.querySelectorAll('.fn').forEach(g => {
+        const f = g.dataset.f;
+        const down = f === 'llm' ? chat.llmDown : up[FLOW_HEALTH[f]] === false;
+        g.classList.toggle('down', down);
+        const sub = g.querySelector('.t2');
+        if (!sub.dataset.text) sub.dataset.text = sub.textContent;
+        sub.textContent = down ? 'OFFLINE' : sub.dataset.text;
+    });
+    const fs = $('flow-state');
+    fs.textContent = chat.sending ? 'sending your message' : !chat.busy ? 'idle'
+        : chat.phase === 'thinking' ? 'the model is deciding' : chat.phase === 'calling' ? 'MCP tools/call ' + (chat.tool || '')
+        : chat.phase === 'connecting' ? 'MCP handshake' : 'working';
+    fs.className = 'flow-state ' + (chat.busy || chat.sending ? 'up' : 'muted');
+}
+
+$('chat-form').addEventListener('submit', ev => { ev.preventDefault(); chatSend($('chat-input').value); });
+$('chat-chips').addEventListener('click', ev => { const c = ev.target.closest('[data-ask]'); if (c && !c.disabled) chatSend(c.dataset.ask); });
+$('chat-new').addEventListener('click', () => { chatReset(true); $('chat-input').focus(); });
+$('chat-log').addEventListener('click', ev => {
+    const b = ev.target.closest('button[data-approve]');
+    if (b) decide(b, '/dashboard/proposals/' + encodeURIComponent(b.dataset.approve) + '/approve', 'Sanction enforced');
 });
 
 // ------------------------------------------------------------------ scenarios & bots

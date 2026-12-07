@@ -14,6 +14,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -105,6 +106,43 @@ public class DashboardController {
         GatewayClient.Response res = gateway.agent(HttpMethod.GET, "/api/agent/status", jwt.getTokenValue());
         // 204 = no audit yet
         return res.status() == 204 ? ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body("null") : relay(res);
+    }
+
+    @Operation(summary = "Talk to the AI agent",
+            description = "Role: OFFICER. Forwards the officer's message to the agent (Node-8), which answers with the local "
+                    + "model and the MCP tools of Node-7. Answers at once (202); poll the conversation for the agent's steps.")
+    @PostMapping("/agent/chat")
+    public ResponseEntity<String> chat(@RequestBody Map<String, Object> body, @AuthenticationPrincipal Jwt jwt) {
+        // Forward only the two fields the agent knows, as strings
+        Map<String, String> message = new HashMap<>();
+        message.put("message", String.valueOf(body.getOrDefault("message", "")));
+        Object conversationId = body.get("conversationId");
+        if (conversationId != null) {
+            if (!SAFE_ID.matcher(conversationId.toString()).matches()) return badRequest("invalid conversation");
+            message.put("conversationId", conversationId.toString());
+        }
+        return relay(gateway.agent(HttpMethod.POST, "/api/agent/chat", message, jwt.getTokenValue()));
+    }
+
+    @Operation(summary = "Read an AI conversation",
+            description = "Role: OFFICER. The agent's steps after sequence number `after`: MCP handshake, the model's "
+                    + "decisions, each tools/call with its arguments and result, and the answer.")
+    @GetMapping("/agent/chat/{id}")
+    public ResponseEntity<String> chatEvents(@PathVariable String id, @RequestParam(defaultValue = "0") int after,
+                                             @AuthenticationPrincipal Jwt jwt) {
+        if (!SAFE_ID.matcher(id).matches() || after < 0) {
+            return badRequest("invalid conversation");
+        }
+        return relay(gateway.agent(HttpMethod.GET, "/api/agent/chat/" + id + "?after=" + after, jwt.getTokenValue()));
+    }
+
+    @Operation(summary = "Forget an AI conversation", description = "Role: OFFICER. The console's New button.")
+    @DeleteMapping("/agent/chat/{id}")
+    public ResponseEntity<String> forgetChat(@PathVariable String id, @AuthenticationPrincipal Jwt jwt) {
+        if (!SAFE_ID.matcher(id).matches()) {
+            return badRequest("invalid conversation");
+        }
+        return relay(gateway.agent(HttpMethod.DELETE, "/api/agent/chat/" + id, jwt.getTokenValue()));
     }
 
     /** The officer lifts an approved sanction: files the reversal and approves it in one step. */
