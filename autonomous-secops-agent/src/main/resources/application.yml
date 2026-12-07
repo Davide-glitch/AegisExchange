@@ -35,6 +35,11 @@ agent:
     spoofing-min-ratio: 2.0
     wash-min-trades: 3
     flood-min-velocity: 10
+  chat:
+    # The officer's chat in the console: tool-calling steps per answer, and how many answers the
+    # model writes at the same time (one GPU: more would only queue in Ollama)
+    max-steps: ${AGENT_CHAT_MAX_STEPS:6}
+    max-parallel: ${AGENT_CHAT_MAX_PARALLEL:2}
 
 aegis:
   security:
