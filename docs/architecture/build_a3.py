@@ -169,6 +169,61 @@ PAGES = [
 </ul>
 """,
     },
+    {
+        "title": "Runtime dependencies · who needs whom to be up",
+        "subtitle": "Thick arrows: the caller needs the other side up right now · dotted arrows: an event through the log, so the producer never waits and the consumer catches up · plain lines: attached to the shared log",
+        "layout": "with-panel",
+        "diagrams": ["14-runtime-dependencies"],
+        "panel": """
+<h3>Read it like this</h3>
+<ul>
+<li><b>Dotted = independent.</b> Ingestion, the wallet, the matching peers and the replicas only meet on the event log. If one of them stops, the others keep working and it catches up from its offset later.</li>
+<li><b>Thick = needed now.</b> Only the edge (console → gateway → service), the AI's tool calls, and Node-2's own database are synchronous.</li>
+<li><b>Peers</b>: 1A/1B and 3A/3B/3C replace each other; there is no leader.</li>
+</ul>
+<h3>Tested: one component stopped</h3>
+<table>
+<tr><th>Stopped</th><th>What stops (all else works)</th></tr>
+<tr><td>Node-1A</td><td>nothing: 1B takes the orders</td></tr>
+<tr><td>a matching peer</td><td>its stocks pause ~10 s, then move</td></tr>
+<tr><td>Node-2</td><td>sign-in; settlement waits, nothing lost</td></tr>
+<tr><td>Node-4 / Node-5</td><td>quotes / alerts</td></tr>
+<tr><td>Node-6 / 7 / 8</td><td>proposals / AI audits</td></tr>
+<tr><td>Node-9</td><td>the web console only</td></tr>
+<tr><td>gateway</td><td>client access; the AI keeps auditing</td></tr>
+</table>
+<p>Full results and the 3-laptop cases: <b>AegisExchange_Overview_A3.pdf</b>, sheet 2.</p>
+""",
+    },
+    {
+        "title": "Talking to the AI agent · the officer's chat over MCP",
+        "subtitle": "The officer writes in the console · Node-8 lets qwen3:8b choose MCP tools on Node-7 · every step appears live · proposals stay PENDING until the officer approves",
+        "layout": "with-panel",
+        "diagrams": ["15-officer-chat"],
+        "panel": """
+<h3>What the console shows, step by step</h3>
+<ul>
+<li><b>MCP</b>: the handshake (initialize, tools/list: 5 tools).</li>
+<li><b>LLM</b>: which tools the model chose, and how long it thought.</li>
+<li><b>tools/call</b>: each JSON-RPC request with the arguments really sent, and its result.</li>
+<li><b>Guardrail</b>: a proposal blocked before it reached MCP, with the reason.</li>
+<li>A <b>proposal card</b> with an Approve button: the human decides.</li>
+<li>A live flow diagram lights up the node working right now; a node that is down turns red.</li>
+</ul>
+<h3>Same guardrails as the audits</h3>
+<ul>
+<li>Thresholds are exchange policy: the model can't change them.</li>
+<li>A proposal needs evidence from this conversation (at most 15 min old).</li>
+<li>The agent's token can file PENDING proposals, never approve them.</li>
+<li>Node-8 down: only the chat and the audits stop. Ollama down: the chat says so; the audits fall back to rules.</li>
+</ul>
+<h3>Two more in the chat</h3>
+<ul>
+<li><b>Only what the officer asked for</b>: a target the officer named or agreed to, or every anomaly when asked for all. Asked to freeze trader-1, it can't freeze someone else instead.</li>
+<li><b>Grounding check</b>: an answer about traders or sanctions that no tool result backs is held back once, and the model must check the tools first.</li>
+</ul>
+""",
+    },
 ]
 
 CSS = """

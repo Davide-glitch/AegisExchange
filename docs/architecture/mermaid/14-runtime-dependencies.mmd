@@ -1,0 +1,64 @@
+flowchart LR
+  subgraph EDGE["Edge · synchronous on purpose"]
+    direction TB
+    N9["Node-9 · Web console"]
+    N0["Node-0 · Nginx gateway"]
+  end
+
+  subgraph TRADE["Trading plane · linked only through the event log"]
+    direction TB
+    N1["Node-1A / 1B · Ingestion peers"]
+    N2["Node-2 · Wallet ledger + identity"]
+    N3["Node-3A / 3B / 3C · Matching peers"]
+    N4["Node-4 · Market data replica"]
+  end
+
+  subgraph SEC["SecOps &amp; AI plane"]
+    direction TB
+    N5["Node-5 · Surveillance replica"]
+    N6["Node-6 · Governance"]
+    N7["Node-7 · MCP server"]
+    N8["Node-8 · AI agent"]
+    OLL["Ollama qwen3:8b"]
+  end
+
+  BUS[["Redpanda event log · the shared backbone"]]
+  PG[("PostgreSQL · only Node-2")]
+
+  N9 ==>|"REST"| N0
+  N0 ==>|"REST"| N1
+  N0 ==>|"REST"| N2
+  N0 ==>|"REST"| N4
+  N0 ==>|"REST"| N5
+  N0 ==>|"REST"| N6
+  N2 ==>|"JDBC"| PG
+  N8 ==>|"MCP"| N7
+  N7 ==>|"REST"| N5
+  N7 ==>|"REST"| N6
+  N8 -.->|"optional: rules without it"| OLL
+
+  N1 -.->|"order-requests"| N2
+  N2 -.->|"order-accepted"| N3
+  N3 -.->|"execution-events"| N2
+  N3 -.->|"execution-events"| N4
+  N3 -.->|"execution-events"| N5
+  N6 -.->|"enforcement-events"| N1
+  N6 -.->|"enforcement-events"| N3
+
+  N1 --- BUS
+  N2 --- BUS
+  N3 --- BUS
+  N4 --- BUS
+  N5 --- BUS
+  N6 --- BUS
+
+  classDef edge fill:#e7f1fc,stroke:#1971c2,color:#111
+  classDef trade fill:#ebfbee,stroke:#2f9e44,color:#111
+  classDef sec fill:#f3f0ff,stroke:#6741d9,color:#111
+  classDef infra fill:#343a40,stroke:#111,color:#fff
+  classDef store fill:#fff9db,stroke:#e67700,color:#111
+  class N9,N0 edge
+  class N1,N2,N3,N4 trade
+  class N5,N6,N7,N8,OLL sec
+  class BUS infra
+  class PG store

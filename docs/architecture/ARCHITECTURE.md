@@ -3,7 +3,9 @@
 The complete architecture of AegisExchange: every node, topic, table and flow, the AI agent, and how
 to split the system across **2 and then 3 laptops**.
 
-- **A3 PDF for printing and presenting:** [`AegisExchange_Architecture_A3.pdf`](AegisExchange_Architecture_A3.pdf) (9 sheets)
+- **A3 PDF for printing and presenting:** [`AegisExchange_Architecture_A3.pdf`](AegisExchange_Architecture_A3.pdf) (11 sheets)
+- **Fault isolation on two A3 sheets:** [`AegisExchange_Overview_A3.pdf`](AegisExchange_Overview_A3.pdf): every service, what
+  stops when it stops, and the tested results (see [section 12](#12-independence-and-fault-isolation))
 - **Mermaid sources:** [`mermaid/`](mermaid/), one file per diagram. GitHub renders the diagrams below directly.
 - **Rebuild after editing a `.mmd` file:** `python docs/architecture/build_a3.py`. It regenerates the
   PDF and the diagram blocks in this file. `--check` only validates the syntax, and `--preview` also
@@ -20,6 +22,8 @@ to split the system across **2 and then 3 laptops**.
 | 7 | Event topology + matching failover states + data model |
 | 8 | Full detail: everything in one diagram (zoom in on screen) |
 | 9 | Security: sign-in, token verification on every node, who may do what |
+| 10 | Runtime dependencies: who needs whom to be up, and what was tested |
+| 11 | The officer's chat with the AI agent over MCP |
 
 ---
 
@@ -80,7 +84,7 @@ flowchart TB
     direction LR
     N8["Node-8 · SecOps agent · :8091<br/>the LLM picks the MCP tools"]
     OLL["Ollama · qwen3:8b · :11434<br/>local GPU · no API key"]
-    N7["Node-7 · MCP server · :8090<br/>4 tools · JSON-RPC"]
+    N7["Node-7 · MCP server · :8090<br/>5 tools · JSON-RPC"]
     N6["Node-6 · Governance · :8089<br/>PENDING → APPROVED → LIFTED"]
   end
 
@@ -294,13 +298,15 @@ flowchart LR
 <!-- mermaid:12-components-secops-ai -->
 ```mermaid
 flowchart TB
-  DASHB["Node-9 dashboard<br/>Run audit · Approve · Lift"]
+  DASHB["Node-9 dashboard<br/>Chat with the agent · Run audit · Approve · Lift"]
   EXT["External MCP clients"]
 
   subgraph N8["Node-8 · autonomous-secops-agent · :8091"]
     direction TB
+    CHAT["AgentChatService<br/>POST /api/agent/chat · officer's conversation<br/>every step recorded as an event, polled by the console<br/>max 6 steps per answer"]
     AUD["SecOpsAuditService<br/>@Scheduled 60 s · POST /api/agent/audit<br/>mode llm (default) · rules fallback"]
-    LTA["LlmToolAgent<br/>model chooses the tools · max 8 steps<br/>guardrails: target must be in evidence<br/>action must fit target · no duplicates<br/>thresholds are policy (hidden)"]
+    LTA["LlmToolAgent<br/>scheduled audit · model chooses the tools<br/>max 8 steps"]
+    TBX["AgentToolbox · guardrails for audit and chat<br/>target must be in evidence · action must fit<br/>no duplicates · thresholds are policy (hidden)"]
     OCC["OllamaChatClient<br/>/api/chat + tool definitions"]
     LJ["LlmJustifier<br/>/api/generate (rules mode)"]
     MCC["McpClient<br/>JSON-RPC 2.0"]
@@ -311,7 +317,7 @@ flowchart TB
   subgraph N7["Node-7 · aegis-mcp-server · :8090"]
     direction TB
     MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>Streamable HTTP · Origin check"]
-    MTR["McpToolRegistry<br/>get_spoofing_suspects<br/>get_wash_trade_rings<br/>get_order_velocity_anomalies<br/>propose_enforcement"]
+    MTR["McpToolRegistry<br/>get_spoofing_suspects<br/>get_wash_trade_rings<br/>get_order_velocity_anomalies<br/>list_proposals<br/>propose_enforcement"]
   end
 
   subgraph N6["Node-6 · enforcement-governance-service · :8089"]
@@ -323,11 +329,15 @@ flowchart TB
   SCTL["Node-5 surveillance<br/>/api/surveillance/*"]
   T5[["enforcement-events"]]
 
+  DASHB -->|"chat · polled"| CHAT
   DASHB -->|"audit"| AUD
   AUD --> LTA
   AUD --> LJ
+  CHAT --> OCC
+  CHAT --> TBX
   LTA --> OCC
-  LTA --> MCC
+  LTA --> TBX
+  TBX --> MCC
   OCC -->|"localhost"| OLL
   LJ --> OLL
   MCC -->|"POST /mcp"| MSC
@@ -344,7 +354,7 @@ flowchart TB
   classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
   classDef bus fill:#343a40,stroke:#111,color:#fff
   classDef ext fill:#f1f3f5,stroke:#868e96,color:#111
-  class AUD,LTA,OCC,LJ,MCC,MSC,MTR,EC secops
+  class CHAT,AUD,LTA,TBX,OCC,LJ,MCC,MSC,MTR,EC secops
   class OLL ai
   class H6 store
   class T5 bus
@@ -452,7 +462,7 @@ flowchart TB
     OLL["Ollama · :11434<br/>qwen3:8b · 5.2 GB · tools + thinking<br/>100 % on RTX 4070 GPU · no API key"]
     subgraph N7["Node-7 · aegis-mcp-server · :8090"]
       MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>protocol 2025-06-18 · Origin check"]
-      MTR["McpToolRegistry<br/>get_spoofing_suspects · get_wash_trade_rings<br/>get_order_velocity_anomalies (read-only)<br/>propose_enforcement (PENDING only)"]
+      MTR["McpToolRegistry<br/>get_spoofing_suspects · get_wash_trade_rings<br/>get_order_velocity_anomalies · list_proposals (read-only)<br/>propose_enforcement (PENDING only)"]
     end
     subgraph N6["Node-6 · enforcement-governance-service · :8089"]
       EC["EnforcementController<br/>GET · POST /proposals · POST /proposals/{id}/approve<br/>dedupe · APPROVED only after the broker confirmed<br/>UNFREEZE / UNTHROTTLE / RESUME mark the sanction LIFTED"]
@@ -613,7 +623,8 @@ sequenceDiagram
 ## 3. AI governance loop (MCP)
 
 The language model decides **which MCP tools to call** and **what to propose**. Code-level guardrails
-in `LlmToolAgent` decide what is allowed, and a human approves every sanction.
+in `AgentToolbox` (shared by the scheduled audits and the officer's chat) decide what is allowed, and
+a human approves every sanction.
 
 <!-- mermaid:03-secops-ai-loop -->
 ```mermaid
@@ -630,7 +641,7 @@ sequenceDiagram
 
   Note over A: every 60 s, or "Run AI SecOps audit now"
   A->>M: initialize · notifications/initialized · tools/list
-  M-->>A: 4 tools with JSON Schemas
+  M-->>A: 5 tools with JSON Schemas (4 read · 1 propose)
   A->>L: /api/chat (system prompt + tools, thresholds hidden)
   L-->>A: tool_calls: get_spoofing_suspects, get_wash_trade_rings, get_order_velocity_anomalies
   loop each read tool chosen by the model
@@ -661,6 +672,75 @@ sequenceDiagram
   Note over A,L: Ollama down or model missing → automatic fallback to fixed rules (AGENT_MODE=rules)
 ```
 <!-- /mermaid -->
+
+### The officer's chat with the agent
+
+The compliance console also lets the officer **talk to the agent** in plain language. Each message
+starts a turn on Node-8 (`AgentChatService`): the model reads the conversation, picks MCP tools on
+Node-7 and answers. Every step is recorded as an event that the console polls and draws while it
+happens: the MCP handshake, each decision of the model, each JSON-RPC `tools/call` with the
+arguments really sent and its result, a proposal a guardrail blocked, and an answer the grounding
+check held back. A live diagram lights up the node working at that moment, and a proposal the agent
+files appears as a card with an **Approve** button for the officer.
+
+<!-- mermaid:15-officer-chat -->
+```mermaid
+sequenceDiagram
+  autonumber
+  actor O as Officer (browser)
+  participant C as Node-9 console
+  participant A as Node-8 agent
+  participant L as Ollama qwen3:8b (GPU)
+  participant M as Node-7 MCP server
+  participant S as Node-5 Surveillance
+  participant G as Node-6 Governance
+
+  O->>C: "Who is spoofing?" (HttpOnly session cookie)
+  C->>A: POST /api/agent/chat with the officer's token
+  A-->>C: 202 · conversation id · the turn runs in the background
+  Note over C,A: The console polls GET /api/agent/chat/{id}?after=n every 0.6 s<br/>and draws each step the moment it is recorded
+  A->>M: initialize · tools/list
+  M-->>A: 5 tools (4 read · 1 propose)
+  A->>L: /api/chat · system prompt + conversation + tools
+  L-->>A: tool_calls: get_spoofing_suspects
+  A->>M: tools/call get_spoofing_suspects (policy threshold 2.0)
+  M->>S: GET /api/surveillance/spoofing (MCP server's own token)
+  S-->>M: spoofer-bot · cancel/fill ratio 5.0
+  M-->>A: result → evidence for this conversation
+  A->>L: tool result
+  L-->>A: answer: "spoofer-bot is spoofing … propose a freeze?"
+  O->>C: "Yes, propose it"
+  C->>A: POST /api/agent/chat (same conversation)
+  A->>L: conversation so far + tools
+  L-->>A: tool_calls: propose_enforcement(spoofer-bot, FREEZE_ACCOUNT)
+  alt target is in this conversation's evidence
+    A->>M: tools/call propose_enforcement
+    M->>G: POST /proposals
+    G-->>M: PENDING proposal
+    M-->>A: proposal → shown as a card with an Approve button
+  else no evidence (e.g. "Freeze trader-1")
+    A->>L: "Rejected by the agent's guardrail" (never reaches MCP)
+  end
+  L-->>A: answer for the officer
+  Note over O,G: Nothing is enforced until the officer clicks Approve<br/>(Node-9 → Node-0 → Node-6 with the officer's own token)
+```
+<!-- /mermaid -->
+
+- **Same guardrails as the audits** (`AgentToolbox`): thresholds are policy, a proposal needs a
+  target that the surveillance tools reported in this conversation (evidence older than 15 minutes
+  is dropped), no duplicates, and the agent's token can only file `PENDING` proposals.
+- **Only what the officer asked for**: in the chat the agent may propose a target the officer
+  named, a target it pointed out itself before the officer agreed, or every anomaly when the officer
+  asks for all. Asked to freeze trader-1, it can't freeze the spoofer instead.
+- **Grounding check**: when a message names a trader or asks about abuse, sanctions or proposals
+  and the model answers without calling any tool, Node-8 holds that answer back once and tells the
+  model to check the tools first. The console shows this step.
+- **Limits**: 6 tool-calling steps per answer, one answer at a time per conversation and two in
+  total (one GPU), messages of at most 1,000 characters, conversations kept in memory for 30 minutes
+  and readable only by the officer who started them.
+- **Failures stay visible and local**: Node-7 down: the chat says the MCP server is unreachable.
+  Ollama down: the chat says the model is unavailable, and the scheduled audits fall back to rules.
+  Node-8 down: only the chat and the audits stop. An Ollama 5xx error is retried once.
 
 ## 4. Event topology
 
@@ -1162,3 +1242,118 @@ no session store and no call to Node-2 per request, so:
   every operation, and lists the 401 and 403 answers. The documents themselves are public.
 - **Sanctions still apply to valid tokens**: a frozen trader keeps a valid token but gets 403 at
   ingestion, because enforcement is checked on every order.
+
+## 12. Independence and fault isolation
+
+The services are separate processes that share no memory and no database. Each owns its data, and
+they meet on the event log (Redpanda). In the diagram, thick arrows are synchronous calls (the
+caller needs the other side up right now) and dotted arrows are events through the log (the
+producer never waits, and the consumer catches up from its offset). The two-sheet A3 overview,
+[`AegisExchange_Overview_A3.pdf`](AegisExchange_Overview_A3.pdf), shows every service with what
+stops when it stops.
+
+<!-- mermaid:14-runtime-dependencies -->
+```mermaid
+flowchart LR
+  subgraph EDGE["Edge · synchronous on purpose"]
+    direction TB
+    N9["Node-9 · Web console"]
+    N0["Node-0 · Nginx gateway"]
+  end
+
+  subgraph TRADE["Trading plane · linked only through the event log"]
+    direction TB
+    N1["Node-1A / 1B · Ingestion peers"]
+    N2["Node-2 · Wallet ledger + identity"]
+    N3["Node-3A / 3B / 3C · Matching peers"]
+    N4["Node-4 · Market data replica"]
+  end
+
+  subgraph SEC["SecOps &amp; AI plane"]
+    direction TB
+    N5["Node-5 · Surveillance replica"]
+    N6["Node-6 · Governance"]
+    N7["Node-7 · MCP server"]
+    N8["Node-8 · AI agent"]
+    OLL["Ollama qwen3:8b"]
+  end
+
+  BUS[["Redpanda event log · the shared backbone"]]
+  PG[("PostgreSQL · only Node-2")]
+
+  N9 ==>|"REST"| N0
+  N0 ==>|"REST"| N1
+  N0 ==>|"REST"| N2
+  N0 ==>|"REST"| N4
+  N0 ==>|"REST"| N5
+  N0 ==>|"REST"| N6
+  N2 ==>|"JDBC"| PG
+  N8 ==>|"MCP"| N7
+  N7 ==>|"REST"| N5
+  N7 ==>|"REST"| N6
+  N8 -.->|"optional: rules without it"| OLL
+
+  N1 -.->|"order-requests"| N2
+  N2 -.->|"order-accepted"| N3
+  N3 -.->|"execution-events"| N2
+  N3 -.->|"execution-events"| N4
+  N3 -.->|"execution-events"| N5
+  N6 -.->|"enforcement-events"| N1
+  N6 -.->|"enforcement-events"| N3
+
+  N1 --- BUS
+  N2 --- BUS
+  N3 --- BUS
+  N4 --- BUS
+  N5 --- BUS
+  N6 --- BUS
+
+  classDef edge fill:#e7f1fc,stroke:#1971c2,color:#111
+  classDef trade fill:#ebfbee,stroke:#2f9e44,color:#111
+  classDef sec fill:#f3f0ff,stroke:#6741d9,color:#111
+  classDef infra fill:#343a40,stroke:#111,color:#fff
+  classDef store fill:#fff9db,stroke:#e67700,color:#111
+  class N9,N0 edge
+  class N1,N2,N3,N4 trade
+  class N5,N6,N7,N8,OLL sec
+  class BUS infra
+  class PG store
+```
+<!-- /mermaid -->
+
+**Tested on 6–7 Dec 2026** on the running cluster, all 13 nodes on one laptop. Each component was
+stopped with `kill-node.bat` or `docker stop`, every capability was probed, the component was
+restarted, and the order placed during the outage was checked afterwards.
+
+| Stopped | What stops | What keeps working | After the restart |
+|---|---|---|---|
+| Node-1A (ingestion peer) | nothing | Node-1B takes the orders | the outage order was filled |
+| Node-3C (owner of partition 2) | its stocks for ~11 s | the partition moves to a peer (REBUILD → LIVE) | the outage order was filled |
+| Node-2 (wallet + identity) | sign-in; settlement waits | orders accepted (202), kept in Kafka; quotes, alerts, AI | the outage order was filled |
+| PostgreSQL, 90 s and 6 min | the same as Node-2 | the same as Node-2 | the outage order was filled 30 s after it came back |
+| Node-4 (market data) | quotes | everything else | quotes rebuilt from the events |
+| Node-5 (surveillance) | alerts; the AI reports its tools as unavailable | everything else | alerts rebuilt from the events |
+| Node-6 (governance) | proposals | everything else | proposals back |
+| Node-7 (MCP server) | the AI's tools: audits report `MCP_UNAVAILABLE`, the chat says so | everything else | audits and chat resume |
+| Node-8 (AI agent) | AI audits and the chat | everything else | audits resume |
+| Node-9 (console) | the web page | all APIs | stateless restart |
+| Node-0 (gateway) | clients can't reach the APIs | everything behind it; the AI keeps auditing | all back at once |
+| Redpanda (one broker, solo) | new orders: a clear 503 within 4 s, nothing recorded | sign-in, quotes, alerts, AI | new orders accepted again |
+
+The tests found two real bugs, both fixed:
+
+- **The wallet would have skipped events.** Spring Kafka's default error handler retries a record
+  10 times and then skips it. With PostgreSQL down that took about 5 minutes (each try waits 30 s
+  for a connection), after which orders and trades would have been dropped silently.
+  `WalletKafkaConfig` now retries a database error every 2 s until the database is back, so the
+  consumer stays on the same record and keeps the order of events.
+- **Ingestion could lose an accepted order.** It answered 202 before the broker confirmed the
+  record, so during a Redpanda outage of more than ~2 minutes an accepted order could be lost.
+  It now waits for the acknowledgement (at most 5 s) and answers 503 otherwise. The producer's
+  delivery timeout (4 s) is shorter than that wait, so a 503 is final and a retry can't create a
+  duplicate.
+
+One cross-dependency remains by design: a node that **restarts** while Node-2 or PostgreSQL is down
+can't get its machine token, because signing in needs the database. A restarted MCP server can't
+call Node-5 and Node-6 until they are back; nodes already running keep their token for up to 15
+minutes, and users who are signed in stay signed in.

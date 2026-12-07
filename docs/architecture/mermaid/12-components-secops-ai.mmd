@@ -1,11 +1,13 @@
 flowchart TB
-  DASHB["Node-9 dashboard<br/>Run audit · Approve · Lift"]
+  DASHB["Node-9 dashboard<br/>Chat with the agent · Run audit · Approve · Lift"]
   EXT["External MCP clients"]
 
   subgraph N8["Node-8 · autonomous-secops-agent · :8091"]
     direction TB
+    CHAT["AgentChatService<br/>POST /api/agent/chat · officer's conversation<br/>every step recorded as an event, polled by the console<br/>max 6 steps per answer"]
     AUD["SecOpsAuditService<br/>@Scheduled 60 s · POST /api/agent/audit<br/>mode llm (default) · rules fallback"]
-    LTA["LlmToolAgent<br/>model chooses the tools · max 8 steps<br/>guardrails: target must be in evidence<br/>action must fit target · no duplicates<br/>thresholds are policy (hidden)"]
+    LTA["LlmToolAgent<br/>scheduled audit · model chooses the tools<br/>max 8 steps"]
+    TBX["AgentToolbox · guardrails for audit and chat<br/>target must be in evidence · action must fit<br/>no duplicates · thresholds are policy (hidden)"]
     OCC["OllamaChatClient<br/>/api/chat + tool definitions"]
     LJ["LlmJustifier<br/>/api/generate (rules mode)"]
     MCC["McpClient<br/>JSON-RPC 2.0"]
@@ -16,7 +18,7 @@ flowchart TB
   subgraph N7["Node-7 · aegis-mcp-server · :8090"]
     direction TB
     MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>Streamable HTTP · Origin check"]
-    MTR["McpToolRegistry<br/>get_spoofing_suspects<br/>get_wash_trade_rings<br/>get_order_velocity_anomalies<br/>propose_enforcement"]
+    MTR["McpToolRegistry<br/>get_spoofing_suspects<br/>get_wash_trade_rings<br/>get_order_velocity_anomalies<br/>list_proposals<br/>propose_enforcement"]
   end
 
   subgraph N6["Node-6 · enforcement-governance-service · :8089"]
@@ -28,11 +30,15 @@ flowchart TB
   SCTL["Node-5 surveillance<br/>/api/surveillance/*"]
   T5[["enforcement-events"]]
 
+  DASHB -->|"chat · polled"| CHAT
   DASHB -->|"audit"| AUD
   AUD --> LTA
   AUD --> LJ
+  CHAT --> OCC
+  CHAT --> TBX
   LTA --> OCC
-  LTA --> MCC
+  LTA --> TBX
+  TBX --> MCC
   OCC -->|"localhost"| OLL
   LJ --> OLL
   MCC -->|"POST /mcp"| MSC
@@ -49,7 +55,7 @@ flowchart TB
   classDef store fill:#c92a2a,stroke:#7a1919,color:#fff
   classDef bus fill:#343a40,stroke:#111,color:#fff
   classDef ext fill:#f1f3f5,stroke:#868e96,color:#111
-  class AUD,LTA,OCC,LJ,MCC,MSC,MTR,EC secops
+  class CHAT,AUD,LTA,TBX,OCC,LJ,MCC,MSC,MTR,EC secops
   class OLL ai
   class H6 store
   class T5 bus

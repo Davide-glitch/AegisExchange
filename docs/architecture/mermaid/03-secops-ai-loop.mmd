@@ -11,7 +11,7 @@ sequenceDiagram
 
   Note over A: every 60 s, or "Run AI SecOps audit now"
   A->>M: initialize · notifications/initialized · tools/list
-  M-->>A: 4 tools with JSON Schemas
+  M-->>A: 5 tools with JSON Schemas (4 read · 1 propose)
   A->>L: /api/chat (system prompt + tools, thresholds hidden)
   L-->>A: tool_calls: get_spoofing_suspects, get_wash_trade_rings, get_order_velocity_anomalies
   loop each read tool chosen by the model

@@ -1,0 +1,38 @@
+sequenceDiagram
+  autonumber
+  actor O as Officer (browser)
+  participant C as Node-9 console
+  participant A as Node-8 agent
+  participant L as Ollama qwen3:8b (GPU)
+  participant M as Node-7 MCP server
+  participant S as Node-5 Surveillance
+  participant G as Node-6 Governance
+
+  O->>C: "Who is spoofing?" (HttpOnly session cookie)
+  C->>A: POST /api/agent/chat with the officer's token
+  A-->>C: 202 · conversation id · the turn runs in the background
+  Note over C,A: The console polls GET /api/agent/chat/{id}?after=n every 0.6 s<br/>and draws each step the moment it is recorded
+  A->>M: initialize · tools/list
+  M-->>A: 5 tools (4 read · 1 propose)
+  A->>L: /api/chat · system prompt + conversation + tools
+  L-->>A: tool_calls: get_spoofing_suspects
+  A->>M: tools/call get_spoofing_suspects (policy threshold 2.0)
+  M->>S: GET /api/surveillance/spoofing (MCP server's own token)
+  S-->>M: spoofer-bot · cancel/fill ratio 5.0
+  M-->>A: result → evidence for this conversation
+  A->>L: tool result
+  L-->>A: answer: "spoofer-bot is spoofing … propose a freeze?"
+  O->>C: "Yes, propose it"
+  C->>A: POST /api/agent/chat (same conversation)
+  A->>L: conversation so far + tools
+  L-->>A: tool_calls: propose_enforcement(spoofer-bot, FREEZE_ACCOUNT)
+  alt target is in this conversation's evidence
+    A->>M: tools/call propose_enforcement
+    M->>G: POST /proposals
+    G-->>M: PENDING proposal
+    M-->>A: proposal → shown as a card with an Approve button
+  else no evidence (e.g. "Freeze trader-1")
+    A->>L: "Rejected by the agent's guardrail" (never reaches MCP)
+  end
+  L-->>A: answer for the officer
+  Note over O,G: Nothing is enforced until the officer clicks Approve<br/>(Node-9 → Node-0 → Node-6 with the officer's own token)

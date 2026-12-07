@@ -92,7 +92,7 @@ flowchart TB
     OLL["Ollama · :11434<br/>qwen3:8b · 5.2 GB · tools + thinking<br/>100 % on RTX 4070 GPU · no API key"]
     subgraph N7["Node-7 · aegis-mcp-server · :8090"]
       MSC["McpServerController · POST /mcp<br/>initialize · tools/list · tools/call · ping<br/>protocol 2025-06-18 · Origin check"]
-      MTR["McpToolRegistry<br/>get_spoofing_suspects · get_wash_trade_rings<br/>get_order_velocity_anomalies (read-only)<br/>propose_enforcement (PENDING only)"]
+      MTR["McpToolRegistry<br/>get_spoofing_suspects · get_wash_trade_rings<br/>get_order_velocity_anomalies · list_proposals (read-only)<br/>propose_enforcement (PENDING only)"]
     end
     subgraph N6["Node-6 · enforcement-governance-service · :8089"]
       EC["EnforcementController<br/>GET · POST /proposals · POST /proposals/{id}/approve<br/>dedupe · APPROVED only after the broker confirmed<br/>UNFREEZE / UNTHROTTLE / RESUME mark the sanction LIFTED"]
