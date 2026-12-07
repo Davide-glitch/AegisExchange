@@ -12,6 +12,14 @@ spring:
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: org.springframework.kafka.support.serializer.JsonSerializer
+      properties:
+        # An order is acknowledged (202) only once the event bus has it. When the bus is down the
+        # producer gives up within seconds (instead of hanging for a minute) and the trader gets a
+        # clear 503. delivery.timeout.ms is shorter than the controller's wait, so a 503 is final:
+        # the record can't still arrive later and turn into a duplicate order.
+        max.block.ms: 3000
+        request.timeout.ms: 2000
+        delivery.timeout.ms: 4000
     consumer:
       group-id: ingestion-enforcement-cache-${node.id}
       auto-offset-reset: earliest

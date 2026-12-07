@@ -12,6 +12,8 @@ import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequ
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.concurrent.CompletableFuture;
+
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -43,6 +45,8 @@ class OrderAuthorizationTest {
     void exchangeIsOpen() {
         when(enforcementCache.isReady()).thenReturn(true);
         when(enforcementCache.checkRateLimitAllowed(anyString())).thenReturn(true);
+        // The broker confirms every record
+        when(kafkaTemplate.send(anyString(), anyString(), any())).thenReturn(CompletableFuture.completedFuture(null));
     }
 
     @Test
@@ -102,5 +106,14 @@ class OrderAuthorizationTest {
         mvc.perform(delete("/api/orders/ord-1").param("ticker", "AAPL").with(as("trader-1", "TRADER")))
                 .andExpect(status().isAccepted());
         verify(kafkaTemplate).send(anyString(), eq("trader-1"), any());
+    }
+
+    @Test
+    void whenTheEventBusIsDownTheOrderIsRefusedNotSilentlyLost() throws Exception {
+        when(kafkaTemplate.send(anyString(), anyString(), any()))
+                .thenReturn(CompletableFuture.failedFuture(new IllegalStateException("broker unreachable")));
+        mvc.perform(post("/api/orders").with(as("trader-1", "TRADER")).contentType(APPLICATION_JSON).content(ORDER))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value(org.hamcrest.Matchers.startsWith("Event bus unavailable")));
     }
 }

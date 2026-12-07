@@ -21,6 +21,9 @@ import org.springframework.web.bind.annotation.*;
 import java.math.BigDecimal;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Tag(name = "Orders", description = "Place and cancel limit orders (role TRADER, on your own account only)")
 @RestController
@@ -56,7 +59,7 @@ public class OrderIngestionController {
             @ApiResponse(responseCode = "400", description = "Invalid order or unknown stock"),
             @ApiResponse(responseCode = "403", description = "Account frozen by SecOps, the order names another trader, or the role is not TRADER"),
             @ApiResponse(responseCode = "429", description = "Rate limit exceeded (throttled trader)"),
-            @ApiResponse(responseCode = "503", description = "Trading halted for the stock, or this node is still loading the sanctions (the gateway retries the other node)")})
+            @ApiResponse(responseCode = "503", description = "Trading halted for the stock, this node is still loading the sanctions, or the event bus is unavailable: nothing was recorded, try again")})
     @PostMapping
     public ResponseEntity<Map<String, Object>> submitNewOrder(@RequestBody OrderRequest body, Authentication auth) {
         String userId = auth.getName();
@@ -78,7 +81,8 @@ public class OrderIngestionController {
                 body.price(), body.quantity(), null);
 
         if (!enforcementCache.isReady()) {
-            // 503 makes the Nginx gateway retry the other ingestion node (proxy_next_upstream)
+            // 503: nothing was recorded, so the client can simply try again. (Nginx fails over to the
+            // other ingestion node only when this one can't be reached; it never resends a POST.)
             return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                     .body(Map.of("error", "Ingestion node " + nodeId + " is still loading enforcement state"));
         }
@@ -120,7 +124,9 @@ public class OrderIngestionController {
                 normalized
         );
 
-        kafkaTemplate.send(Topics.ORDER_REQUESTS, normalized.userId(), envelope);
+        if (!publish(normalized.userId(), envelope)) {
+            return busUnavailable("order");
+        }
 
         return ResponseEntity.accepted().body(Map.of(
                 "status", "ACCEPTED_FOR_VALIDATION",
@@ -167,12 +173,38 @@ public class OrderIngestionController {
                 cancelPayload
         );
 
-        kafkaTemplate.send(Topics.ORDER_REQUESTS, userId, envelope);
+        if (!publish(userId, envelope)) {
+            return busUnavailable("cancel");
+        }
 
         return ResponseEntity.accepted().body(Map.of(
                 "status", "CANCEL_REQUESTED",
                 "orderId", orderId,
                 "handledByNode", nodeId
         ));
+    }
+
+    /**
+     * Publishes to order-requests and waits until the broker confirmed it, so a 202 means the
+     * request is safely on the event log. The producer's delivery timeout (4 s) is shorter than
+     * this wait, so a failure here is final and a retry by the client can't create a duplicate.
+     */
+    private boolean publish(String key, MessageEnvelope<OrderPayload> envelope) {
+        try {
+            kafkaTemplate.send(Topics.ORDER_REQUESTS, key, envelope).get(5, TimeUnit.SECONDS);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (ExecutionException | TimeoutException | RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** 503: nothing was recorded; the client can try again once the event bus is back. */
+    private ResponseEntity<Map<String, Object>> busUnavailable(String what) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of(
+                "error", "Event bus unavailable: the " + what + " was not accepted, nothing was recorded. Try again shortly.",
+                "handledByNode", nodeId));
     }
 }
