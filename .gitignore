@@ -57,8 +57,9 @@ data/
 # Node logs written by start.bat
 logs/
 
-# Preview screenshots from docs/architecture/build_a3.py --preview
+# Preview screenshots from docs/architecture/build_a3.py --preview and build_overview.py --preview
 docs/architecture/page-*.png
+docs/architecture/overview-*.png
 
 # Multi-laptop setup: per-laptop IPs, the generated gateway config and node environment
 devices.env
