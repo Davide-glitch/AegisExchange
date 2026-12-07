@@ -119,7 +119,7 @@ public class McpServerController {
 
     /** Plain-HTTP convenience for humans (not part of MCP): the tool catalogue. */
     @Operation(summary = "Tool catalogue",
-            description = "Roles: AGENT, OFFICER. The 4 tools with their JSON Schemas, as tools/list returns them.")
+            description = "Roles: AGENT, OFFICER. The 5 tools with their JSON Schemas, as tools/list returns them.")
     @GetMapping("/tools")
     public List<Map<String, Object>> listToolsForHumans() {
         return tools.describeTools();
@@ -142,7 +142,8 @@ public class McpServerController {
                         "title", "AegisExchange SecOps MCP Server",
                         "version", "1.0.0"),
                 "instructions", "Exchange surveillance tools. Use the get_* tools to find spoofing, wash trading "
-                        + "and order flooding, then propose_enforcement to file a PENDING proposal for human approval."
+                        + "and order flooding, list_proposals to see what is already pending or enforced, then "
+                        + "propose_enforcement to file a PENDING proposal for human approval."
         ));
     }
 

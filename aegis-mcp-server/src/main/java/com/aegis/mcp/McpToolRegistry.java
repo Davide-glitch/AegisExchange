@@ -3,6 +3,8 @@ package com.aegis.mcp;
 import com.aegis.security.ServiceTokenClient;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -21,8 +23,9 @@ import java.util.Map;
 import java.util.function.Function;
 
 /**
- * The four AegisExchange SecOps tools exposed over MCP. Read tools query the surveillance
- * replica (Node-5); propose_enforcement files a PENDING proposal with governance (Node-6).
+ * The five AegisExchange SecOps tools exposed over MCP. The three get_* tools query the
+ * surveillance replica (Node-5); list_proposals reads the governance queue and
+ * propose_enforcement files a PENDING proposal with governance (Node-6).
  * No tool can enforce anything directly: approval stays with a human operator.
  *
  * <p>Downstream calls use the MCP server's own identity ({@code mcp-server}, role AGENT), never
@@ -45,6 +48,11 @@ public class McpToolRegistry {
             super("Unknown tool: " + name);
         }
     }
+
+    private static final String SURVEILLANCE = "Surveillance service (Node-5)";
+    private static final String GOVERNANCE = "Governance service (Node-6)";
+    private static final int MAX_PROPOSALS_LISTED = 15;
+    private static final int MAX_REASON_CHARS = 160;
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -88,6 +96,11 @@ public class McpToolRegistry {
                         Map.of("min_velocity", Map.of("type", "integer", "default", 10,
                                 "description", "Minimum peak orders per second")),
                         List.of(), true),
+                tool("list_proposals",
+                        "Enforcement Proposals",
+                        "List the enforcement proposals, newest first: action, target, status (PENDING, APPROVED, "
+                                + "LIFTED), who proposed it and which officer approved it.",
+                        Map.of(), List.of(), true),
                 tool("propose_enforcement",
                         "Propose Enforcement",
                         "File a PENDING enforcement proposal with the governance service. It has no effect until a "
@@ -108,14 +121,33 @@ public class McpToolRegistry {
         JsonNode a = (args == null || args.isNull()) ? objectMapper.createObjectNode() : args;
         return switch (name) {
             case "get_spoofing_suspects" -> get(surveillanceUrl + "/api/surveillance/spoofing?minRatio="
-                    + number(a, "min_ratio", 2.0));
+                    + number(a, "min_ratio", 2.0), SURVEILLANCE);
             case "get_wash_trade_rings" -> get(surveillanceUrl + "/api/surveillance/wash-rings?minCrossTrades="
-                    + integer(a, "min_trades", 3));
+                    + integer(a, "min_trades", 3), SURVEILLANCE);
             case "get_order_velocity_anomalies" -> get(surveillanceUrl + "/api/surveillance/velocity?minVelocity="
-                    + integer(a, "min_velocity", 10));
+                    + integer(a, "min_velocity", 10), SURVEILLANCE);
+            case "list_proposals" -> compactProposals(get(enforcementUrl + "/proposals", GOVERNANCE));
             case "propose_enforcement" -> propose(a);
             default -> throw new UnknownToolException(name);
         };
+    }
+
+    /** The newest proposals with short reasons: enough for the model, small enough for its context. */
+    private JsonNode compactProposals(JsonNode proposals) {
+        ArrayNode rows = objectMapper.createArrayNode();
+        if (proposals == null || !proposals.isArray()) {
+            return rows;
+        }
+        for (JsonNode p : proposals) {
+            if (rows.size() == MAX_PROPOSALS_LISTED) break;
+            ObjectNode row = rows.addObject();
+            for (String field : List.of("proposalId", "actionType", "targetId", "status", "proposedBy", "approvedBy", "createdAt")) {
+                if (p.hasNonNull(field)) row.set(field, p.get(field));
+            }
+            String reason = p.path("reason").asText("");
+            row.put("reason", reason.length() <= MAX_REASON_CHARS ? reason : reason.substring(0, MAX_REASON_CHARS - 3) + "...");
+        }
+        return rows;
     }
 
     private JsonNode propose(JsonNode a) {
@@ -149,7 +181,7 @@ public class McpToolRegistry {
         }
     }
 
-    private JsonNode get(String url) {
+    private JsonNode get(String url, String service) {
         try {
             return withToken(authorization -> restClient.get().uri(url)
                     .header(HttpHeaders.AUTHORIZATION, authorization)
@@ -158,7 +190,7 @@ public class McpToolRegistry {
         } catch (IllegalStateException e) {
             throw new ToolExecutionException("MCP server cannot authenticate: " + e.getMessage());
         } catch (Exception e) {
-            throw new ToolExecutionException("Surveillance service (Node-5) unavailable: " + e.getMessage());
+            throw new ToolExecutionException(service + " unavailable: " + e.getMessage());
         }
     }
 
