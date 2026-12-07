@@ -116,6 +116,25 @@ Crash tests across laptops:
 - Kill Node-2 on B: signed-in users stay signed in and the other nodes keep verifying their tokens
   (they cached Node-2's public key); only new sign-ins and the wallet wait for its restart.
 
+### Fault-isolation test with 3 laptops
+
+Keep the console open (Node-9 runs on C: `http://<C's IP>:8092`) and watch **Cluster topology** and
+the diagram in the AI panel while you stop things. Sheet 2 of
+[`architecture/AegisExchange_Overview_A3.pdf`](architecture/AegisExchange_Overview_A3.pdf) shows the
+same expectations, and the results measured on one laptop.
+
+| Do this | What stops | What keeps working |
+|---|---|---|
+| `kill-node.bat node-1a` on B | nothing | orders flow through Node-1B on C |
+| `kill-node.bat node-3c` on A | 3C's stocks for ~10 s | its partition moves to 3A or 3B, then trading goes on |
+| `kill-node.bat node-7` on A | the AI's tools: the chat says so, the diagram shows Node-7 OFFLINE | trading, surveillance, approvals |
+| Close laptop A | alerts, AI audits and chat, new approvals | trading, matching, settlement, quotes; approved sanctions stay active |
+| Close laptop C | the web console; its stocks move from 3B in ~10 s | orders through Node-1A; the APIs, Swagger UI and MCP |
+| Close laptop B | trading: the event bus, ledger and gateway live there | A and C wait and reconnect; nothing is lost |
+
+Bring a node back with `start-node.bat <id>` on its laptop, a laptop with its start script (B first
+if B was down).
+
 ## Restarting
 
 Stop **all** laptops (`stop.bat`), then start **B first**, then the others. Device B starts a fresh

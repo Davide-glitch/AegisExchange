@@ -92,6 +92,32 @@ The NODE-1A tile turns red. Run **Normal trading** again: all orders return 202.
 6. Click **Lift** on the approved freeze: it files and approves `UNFREEZE_ACCOUNT`, the original
    shows LIFTED, and spoofer-bot can trade again.
 
+### Talk to the agent: the AI and MCP live (3 minutes)
+
+The **AI SecOps agent · conversation** panel is the best place to show the AI. You type, the agent
+answers, and every step it takes appears in the chat while it happens. The diagram next to it
+lights up the node working at that moment.
+
+1. Click **What can you do?** The agent answers directly. The trace shows the MCP handshake
+   (`initialize → tools/list: 5 tools`) and "qwen3:8b wrote the answer".
+2. Launch **Spoofing**, then click **Who is spoofing?** Point at the trace: the model *chose*
+   `get_spoofing_suspects`; the agent sent it to Node-7 as a JSON-RPC `tools/call` with the
+   **policy** threshold (click **JSON** to show the request and the result); Node-7 asked Node-5;
+   and the answer cites the numbers (ratio 5.0, 5 cancels, 0 fills). On the diagram, Node-8 ⇄
+   Ollama glows while the model thinks, and Node-8 → Node-7 → Node-5 while the tool runs.
+3. Type **Yes, freeze spoofer-bot.** The agent calls `propose_enforcement` (Node-7 → Node-6) and a
+   card appears: `FREEZE ACCOUNT spoofer-bot · PENDING · Approve`. The AI only proposes: click
+   **Approve** in the card. It turns `APPROVED by officer`, the same as in the Enforcement queue.
+4. Click **Freeze trader-1 (no evidence)**. The agent checks the surveillance tools first; trader-1
+   is in no result, so nothing is filed. If the model tries to propose someone else instead, the
+   trace shows **Guardrail: blocked … the officer did not ask for …**: code, not the model, decides
+   what may reach MCP. If the model answers without looking at any tool, **Grounding** shows that
+   the agent held that answer back and made it check the tools.
+5. Fault isolation on the AI path: `kill-node.bat node-7`, then ask anything. The chat says it
+   can't reach the MCP server, the diagram shows **NODE-7 OFFLINE** in red, and the rest of the
+   console (market, queue, wallets) keeps working. Then `start-node.bat node-7` and ask again.
+   Do this while PostgreSQL is up: a node that restarts signs in at Node-2, which needs it.
+
 ## 6. Test 5: security model
 
 Get tokens through the gateway (Windows `cmd`):
