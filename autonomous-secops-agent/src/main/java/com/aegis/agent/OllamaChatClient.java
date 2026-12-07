@@ -27,6 +27,8 @@ public class OllamaChatClient {
         }
     }
 
+    private static final long RETRY_PAUSE_MS = 1_500;
+
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
     private final String chatUrl;
@@ -58,12 +60,34 @@ public class OllamaChatClient {
         return model;
     }
 
+    /** A server-side error of Ollama (5xx) that usually goes away on its own, e.g. a briefly overloaded runner. */
+    static class TransientLlmException extends LlmException {
+        TransientLlmException(String message) {
+            super(message);
+        }
+    }
+
     /**
      * Sends the conversation and returns the assistant message ({role, content, tool_calls?}).
+     * A 5xx answer from Ollama is tried once more after a short pause.
      *
      * @throws LlmException if Ollama is unreachable, the model is missing, or it cannot use tools
      */
     public JsonNode chat(ArrayNode messages, ArrayNode tools) {
+        try {
+            return send(messages, tools);
+        } catch (TransientLlmException e) {
+            try {
+                Thread.sleep(RETRY_PAUSE_MS);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw e;
+            }
+            return send(messages, tools);
+        }
+    }
+
+    private JsonNode send(ArrayNode messages, ArrayNode tools) {
         ObjectNode request = objectMapper.createObjectNode();
         request.put("model", model);
         request.set("messages", messages);
@@ -94,9 +118,10 @@ public class OllamaChatClient {
             }
             return response.get("message");
         } catch (RestClientResponseException e) {
-            // e.g. 404 "model not found", 400 "does not support tools"
-            throw new LlmException(model + " at " + chatUrl + " failed (" + e.getStatusCode().value() + "): "
-                    + e.getResponseBodyAsString());
+            // e.g. 404 "model not found", 400 "does not support tools", 500 runner overloaded
+            String message = model + " at " + chatUrl + " failed (" + e.getStatusCode().value() + "): "
+                    + e.getResponseBodyAsString();
+            throw e.getStatusCode().is5xxServerError() ? new TransientLlmException(message) : new LlmException(message);
         } catch (LlmException e) {
             throw e;
         } catch (Exception e) {
