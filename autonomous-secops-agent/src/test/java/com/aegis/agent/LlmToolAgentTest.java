@@ -17,7 +17,7 @@ class LlmToolAgentTest {
     private final ObjectMapper om = new ObjectMapper();
     private final McpClient mcp = mock(McpClient.class);
     private final OllamaChatClient llm = mock(OllamaChatClient.class);
-    private final LlmToolAgent agent = new LlmToolAgent(mcp, llm, om, 8, 2.0, 3, 10);
+    private final LlmToolAgent agent = new LlmToolAgent(mcp, llm, new AgentToolbox(mcp, om, 2.0, 3, 10), om, 8);
 
     private JsonNode json(String s) throws Exception {
         return om.readTree(s);
